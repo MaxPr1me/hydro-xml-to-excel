@@ -80,6 +80,8 @@ export type ProposedLoadType =
   | 'removed-other'
   | 'custom';
 
+export type LoadInputUnit = 'A' | 'kW' | 'W';
+
 export interface LoadEntry {
   id: string;
   name: string;
@@ -87,6 +89,10 @@ export interface LoadEntry {
   continuous: boolean;
   /** Structured residential load category driving code guidance and defaults. */
   loadType?: ProposedLoadType;
+  /** Optional raw value entered by the user (undefined when input is left blank). */
+  inputValue?: number;
+  /** Unit used for inputValue (defaults to 'A'). */
+  inputUnit?: LoadInputUnit;
   /** Optional demand factor percentage applied to the load nameplate amps (defaults to 100%). */
   demandFactorPercent?: number;
   /**
@@ -118,7 +124,10 @@ export interface PanelVerdict {
   status: 'OK' | 'Upgrade';
   message: string;
   proposedLoads: Array<
-    Pick<LoadEntry, 'name' | 'amps' | 'continuous' | 'loadType' | 'demandFactorPercent' | 'loadManagedZero' | 'notes'>
+    Pick<
+      LoadEntry,
+      'name' | 'amps' | 'continuous' | 'loadType' | 'inputValue' | 'inputUnit' | 'demandFactorPercent' | 'loadManagedZero' | 'notes'
+    >
   >;
 }
 

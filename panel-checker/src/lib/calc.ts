@@ -96,6 +96,8 @@ export function computePanelSummary(inputs: PanelInputs, demandAmps: number): Pa
       amps: load.amps,
       continuous: load.continuous,
       loadType: load.loadType,
+      inputValue: load.inputValue,
+      inputUnit: load.inputUnit,
       demandFactorPercent: effectiveDemandFactorPercent(load),
       loadManagedZero: Boolean(load.loadManagedZero),
       notes: load.notes

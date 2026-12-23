@@ -14,16 +14,28 @@ import {
   resolveJurisdictionDefaults
 } from '../lib/jurisdictions';
 import {
+  convertLoadInputToAmps,
   DEFAULT_PROPOSED_LOAD_TYPE,
+  formatTypicalPlaceholder,
   getLoadTypePreset,
   getZeroControlCopy,
   isDefaultPresetName,
   isDefaultPresetNote,
   isRemovalLoadType,
+  LOAD_INPUT_UNITS,
   LOAD_TYPE_ORDER,
-  LOAD_TYPE_PRESETS
+  LOAD_TYPE_PRESETS,
+  parseLoadValueText
 } from '../lib/loadRules';
-import { AnalysisState, JurisdictionId, LoadEntry, PanelInputs, PanelVerdict, ProposedLoadType } from '../types';
+import {
+  AnalysisState,
+  JurisdictionId,
+  LoadEntry,
+  LoadInputUnit,
+  PanelInputs,
+  PanelVerdict,
+  ProposedLoadType
+} from '../types';
 import InfoBubble from './InfoBubble';
 import { relabelDefault, useI18n } from '../content/i18n';
 import { trackAnalysisResult } from '../analytics';
@@ -106,7 +118,21 @@ export default function PanelCalculator({
       return;
     }
     const manualVoltage = analysis.manualPeak.voltage;
-    setInputs((prev) => (prev.voltage === manualVoltage ? prev : { ...prev, voltage: manualVoltage }));
+    setInputs((prev) => {
+      if (prev.voltage === manualVoltage) {
+        return prev;
+      }
+      const nextNewLoads = prev.newLoads.map((load) => {
+        if (load.inputValue === undefined || !load.inputUnit || load.inputUnit === 'A') {
+          return load;
+        }
+        return {
+          ...load,
+          amps: convertLoadInputToAmps(load.inputValue, load.inputUnit, manualVoltage)
+        };
+      });
+      return { ...prev, voltage: manualVoltage, newLoads: nextNewLoads };
+    });
   }, [analysis, manualMode]);
 
   // Apply jurisdiction defaults when a new dataset is loaded.
@@ -236,7 +262,10 @@ export default function PanelCalculator({
               id: uuid(),
               loadType: preset.id,
               name: preset.defaultName[lang],
-              amps: preset.defaultAmps,
+              // Start blank (0 A) so typical placeholder values never autofill or alter calculations.
+              amps: 0,
+              inputValue: undefined,
+              inputUnit: preset.defaultInputUnit,
               continuous: preset.continuous,
               demandFactorPercent: preset.defaultDemandFactorPercent,
               loadManagedZero: false,
@@ -252,7 +281,9 @@ export default function PanelCalculator({
           {
             id: uuid(),
             name: copy.report.loadFallback,
-            amps: 10,
+            amps: 0,
+            inputValue: undefined,
+            inputUnit: 'A',
             continuous: false,
             demandFactorPercent: 100,
             notes: ''
@@ -469,6 +500,7 @@ export default function PanelCalculator({
           title={copy.calculator.proposedLoads}
           items={inputs.newLoads}
           jurisdictionId={jurisdictionId}
+          voltage={inputs.voltage}
           onAdd={() => addLoad('newLoads')}
           onChange={(id, value) => updateLoad('newLoads', id, value)}
           onRemove={(id) => removeLoad('newLoads', id)}
@@ -509,6 +541,7 @@ interface ListProps {
   title: string;
   items: LoadEntry[];
   jurisdictionId?: JurisdictionId;
+  voltage?: 120 | 208 | 240;
   onAdd?: () => void;
   onRemove: (id: string) => void;
   onChange: (id: string, value: Partial<LoadEntry>) => void;
@@ -523,6 +556,7 @@ function LoadList({
   title,
   items,
   jurisdictionId = 'CEC',
+  voltage = 240,
   onAdd,
   onRemove,
   onChange,
@@ -533,30 +567,68 @@ function LoadList({
   footerText
 }: ListProps) {
   const { lang, copy } = useI18n();
-  const [draftAmpValues, setDraftAmpValues] = useState<Record<string, string>>({});
+  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setDraftAmpValues((prev) => {
+    setDraftValues((prev) => {
       const next: Record<string, string> = {};
       items.forEach((item) => {
         const currentDraft = prev[item.id];
-        const expectedValue = isRemovalLoadType(item.loadType) ? Math.abs(item.amps) : item.amps;
-        if (
-          currentDraft !== undefined &&
-          (((currentDraft === '' || currentDraft === '-') && expectedValue === 0) ||
-            Number(currentDraft) === expectedValue)
-        ) {
-          next[item.id] = currentDraft;
-        } else {
-          next[item.id] = expectedValue.toString();
+        if (!showAdvancedFields) {
+          if (
+            currentDraft !== undefined &&
+            ((currentDraft === '' && item.amps === 0) || Number(currentDraft) === item.amps)
+          ) {
+            next[item.id] = currentDraft;
+          } else {
+            next[item.id] = item.amps.toString();
+          }
+          return;
         }
+
+        const hasExplicitValue = item.inputValue !== undefined;
+        const unit: LoadInputUnit = item.inputUnit ?? 'A';
+        const expectedValue = hasExplicitValue
+          ? isRemovalLoadType(item.loadType)
+            ? Math.abs(item.inputValue!)
+            : item.inputValue!
+          : item.amps !== 0
+            ? isRemovalLoadType(item.loadType)
+              ? Math.abs(item.amps)
+              : item.amps
+            : undefined;
+
+        if (expectedValue === undefined) {
+          // Keep blank so the light-grey typical placeholder shows without autofilling.
+          next[item.id] =
+            currentDraft !== undefined && parseLoadValueText(currentDraft, unit).status !== 'valid'
+              ? currentDraft
+              : '';
+          return;
+        }
+
+        if (currentDraft !== undefined) {
+          const parsedDraft = parseLoadValueText(currentDraft, unit);
+          if (
+            parsedDraft.status === 'invalid' ||
+            (parsedDraft.status === 'valid' &&
+              parsedDraft.unit === unit &&
+              Math.abs((isRemovalLoadType(item.loadType) ? Math.abs(parsedDraft.value) : parsedDraft.value) - expectedValue) <
+                1e-9)
+          ) {
+            next[item.id] = currentDraft;
+            return;
+          }
+        }
+        next[item.id] = expectedValue.toString();
       });
       return next;
     });
-  }, [items]);
+  }, [items, showAdvancedFields]);
 
   const handleLoadTypeChange = (item: LoadEntry, nextType: ProposedLoadType) => {
     const preset = getLoadTypePreset(nextType);
+    const isBlank = item.inputValue === undefined && item.amps === 0;
     const patch: Partial<LoadEntry> = {
       loadType: nextType,
       demandFactorPercent: preset.defaultDemandFactorPercent,
@@ -569,12 +641,43 @@ function LoadList({
     if (isDefaultPresetNote(item.notes)) {
       patch.notes = preset.defaultNote(jurisdictionId)[lang];
     }
-    if (preset.isRemoval) {
-      patch.amps = Math.abs(item.amps || preset.defaultAmps);
-    } else if (item.amps < 0) {
-      patch.amps = Math.abs(item.amps);
+    if (isBlank) {
+      // Keep blank (0 A) and adopt the new load type's intuitive unit so its typical placeholder updates cleanly.
+      patch.inputUnit = preset.defaultInputUnit;
+      patch.inputValue = undefined;
+      patch.amps = 0;
+    } else {
+      const unit: LoadInputUnit = item.inputUnit ?? 'A';
+      const rawVal = item.inputValue ?? item.amps;
+      const normalizedVal = preset.isRemoval ? Math.abs(rawVal) : rawVal < 0 && nextType !== 'custom' ? Math.abs(rawVal) : rawVal;
+      patch.inputValue = normalizedVal;
+      patch.inputUnit = unit;
+      patch.amps = convertLoadInputToAmps(normalizedVal, unit, voltage);
     }
     onChange(item.id, patch);
+  };
+
+  const handleUnitChange = (item: LoadEntry, nextUnit: LoadInputUnit) => {
+    const loadType: ProposedLoadType = item.loadType ?? 'custom';
+    const isRemoval = isRemovalLoadType(loadType);
+    const currentDraft = draftValues[item.id] ?? '';
+    const parsed = parseLoadValueText(currentDraft, nextUnit);
+
+    if (item.inputValue === undefined && parsed.status !== 'valid') {
+      // Still blank: just switch unit so the light-grey typical placeholder reflects the chosen unit.
+      onChange(item.id, { inputUnit: nextUnit, inputValue: undefined, amps: 0 });
+      return;
+    }
+
+    const baseVal = parsed.status === 'valid' ? parsed.value : (item.inputValue ?? item.amps);
+    const normalized = isRemoval ? Math.abs(baseVal) : loadType === 'custom' ? baseVal : Math.max(0, baseVal);
+    const convertedAmps = convertLoadInputToAmps(normalized, nextUnit, voltage);
+    setDraftValues((prev) => ({ ...prev, [item.id]: normalized.toString() }));
+    onChange(item.id, {
+      inputUnit: nextUnit,
+      inputValue: normalized,
+      amps: convertedAmps
+    });
   };
 
   return (
@@ -615,10 +718,10 @@ function LoadList({
                       step="0.1"
                       aria-label={copy.calculator.loadAmpsLabel}
                       className="w-full min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-right"
-                      value={draftAmpValues[item.id] ?? item.amps.toString()}
+                      value={draftValues[item.id] ?? item.amps.toString()}
                       onChange={(event) => {
                         const value = event.target.value;
-                        setDraftAmpValues((prev) => ({ ...prev, [item.id]: value }));
+                        setDraftValues((prev) => ({ ...prev, [item.id]: value }));
                         if (value === '') {
                           onChange(item.id, { amps: 0 });
                           return;
@@ -648,9 +751,12 @@ function LoadList({
           const preset = getLoadTypePreset(loadType);
           const isRemoval = preset.isRemoval;
           const zeroControl = getZeroControlCopy(loadType, jurisdictionId);
+          const unit: LoadInputUnit = item.inputUnit ?? preset.defaultInputUnit;
           const effAmps = effectiveLoadAmps(item);
           const effDf = effectiveDemandFactorPercent(item);
           const isNegativeEffective = effAmps < 0;
+          const isBlank = item.inputValue === undefined && item.amps === 0;
+          const signedConvertedAmps = isRemoval ? -Math.abs(item.amps) : item.amps;
 
           return (
             <div
@@ -689,12 +795,12 @@ function LoadList({
                 </button>
               </div>
 
-              {/* Row 2: Load name + Amperage (supports negative credits) */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
-                <label className="text-xs font-medium text-slate-600 sm:col-span-7">
+              {/* Row 2: Load name + Value & Unit (supports A, kW, W and inline values like "5kW") */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-start">
+                <label className="text-xs font-medium text-slate-600 sm:col-span-6">
                   <span className="block">{copy.calculator.loadNameLabel}</span>
                   <input
-                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
                     aria-label={copy.calculator.loadNameLabel}
                     value={item.name}
                     onChange={(event) => onChange(item.id, { name: event.target.value })}
@@ -702,10 +808,10 @@ function LoadList({
                   />
                 </label>
 
-                <label className="text-xs font-medium text-slate-600 sm:col-span-5">
-                  <span className="block">
-                    {isRemoval ? copy.calculator.removedAmpsLabel : copy.calculator.loadAmpsLabel}
-                  </span>
+                <div className="text-xs font-medium text-slate-600 sm:col-span-6">
+                  <label htmlFor={`load-val-${item.id}`} className="block">
+                    {isRemoval ? copy.calculator.removedValueLabel : copy.calculator.loadValueLabel}
+                  </label>
                   <div className="mt-1 flex items-center gap-1.5">
                     {isRemoval && (
                       <span
@@ -716,33 +822,77 @@ function LoadList({
                       </span>
                     )}
                     <input
-                      type="number"
-                      min={isRemoval ? 0 : loadType === 'custom' ? undefined : 0}
-                      step="0.1"
-                      aria-label={isRemoval ? copy.calculator.removedAmpsLabel : copy.calculator.loadAmpsLabel}
-                      className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-right text-sm text-slate-900"
-                      value={draftAmpValues[item.id] ?? (isRemoval ? Math.abs(item.amps) : item.amps).toString()}
+                      id={`load-val-${item.id}`}
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={isRemoval ? copy.calculator.removedValueLabel : copy.calculator.loadValueLabel}
+                      placeholder={formatTypicalPlaceholder(loadType, unit, lang)}
+                      className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-right text-sm text-slate-900 placeholder:text-slate-400"
+                      value={draftValues[item.id] ?? ''}
                       onChange={(event) => {
-                        const value = event.target.value;
-                        setDraftAmpValues((prev) => ({ ...prev, [item.id]: value }));
-                        if (value === '' || value === '-') {
-                          onChange(item.id, { amps: 0 });
+                        const raw = event.target.value;
+                        setDraftValues((prev) => ({ ...prev, [item.id]: raw }));
+                        const parsed = parseLoadValueText(raw, unit);
+                        if (parsed.status === 'empty') {
+                          onChange(item.id, { inputValue: undefined, amps: 0 });
                           return;
                         }
-                        const parsed = Number(value);
-                        if (Number.isFinite(parsed)) {
+                        if (parsed.status === 'valid') {
                           const normalized = isRemoval
-                            ? Math.abs(parsed)
+                            ? Math.abs(parsed.value)
                             : loadType === 'custom'
-                              ? parsed
-                              : Math.max(0, parsed);
-                          onChange(item.id, { amps: normalized });
+                              ? parsed.value
+                              : Math.max(0, parsed.value);
+                          const nextUnit = parsed.unit;
+                          onChange(item.id, {
+                            inputValue: normalized,
+                            inputUnit: nextUnit,
+                            amps: convertLoadInputToAmps(normalized, nextUnit, voltage)
+                          });
+                        }
+                      }}
+                      onBlur={() => {
+                        const raw = draftValues[item.id] ?? '';
+                        const parsed = parseLoadValueText(raw, unit);
+                        if (parsed.status === 'empty') {
+                          setDraftValues((prev) => ({ ...prev, [item.id]: '' }));
+                          return;
+                        }
+                        if (parsed.status === 'valid') {
+                          const normalized = isRemoval
+                            ? Math.abs(parsed.value)
+                            : loadType === 'custom'
+                              ? parsed.value
+                              : Math.max(0, parsed.value);
+                          // Cleanly strip inline unit text (e.g. "5kW" -> "5") now that the unit dropdown shows "kW".
+                          setDraftValues((prev) => ({ ...prev, [item.id]: normalized.toString() }));
                         }
                       }}
                     />
-                    <span className="shrink-0 text-xs font-semibold text-slate-500">A</span>
+                    <select
+                      aria-label={copy.calculator.loadUnitLabel}
+                      value={unit}
+                      onChange={(event) => handleUnitChange(item, event.target.value as LoadInputUnit)}
+                      className="h-9 shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-700"
+                    >
+                      {LOAD_INPUT_UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                </label>
+                  {!isBlank && unit !== 'A' && (
+                    <p className="mt-1 text-right text-[11px] font-medium text-brand-700">
+                      {copy.calculator.convertedAmpsHint(signedConvertedAmps.toFixed(1), voltage)}
+                    </p>
+                  )}
+                  {isBlank && (
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {copy.calculator.typicalNotIncludedHint}
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* Row 3: Stacked Demand Factor (%) + Code/Basis Notes (guaranteed zero overlap in EN & FR) */}

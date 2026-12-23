@@ -148,6 +148,11 @@ export default function ReportCard({
                 <li key={`${load.name}-${index}`} className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     {load.name?.trim() || copy.report.loadFallback}
+                    {load.inputValue !== undefined && load.inputUnit && load.inputUnit !== 'A' ? (
+                      <span className="ml-1.5 text-xs text-slate-500">
+                        ({load.inputValue} {load.inputUnit})
+                      </span>
+                    ) : null}
                     {load.loadManagedZero ? (
                       <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-800">
                         {copy.calculator.zeroManagedBadge}

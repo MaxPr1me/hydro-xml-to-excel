@@ -11,11 +11,15 @@ import {
 } from '../src/lib/jurisdictions.js';
 import { computePanelSummary, effectiveDemandFactorPercent, effectiveLoadAmps } from '../src/lib/calc.js';
 import {
+  convertLoadInputToAmps,
+  formatTypicalPlaceholder,
   getLoadTypePreset,
   getZeroControlCopy,
   hasVerifiedGeneralEmsRule,
+  LOAD_INPUT_UNITS,
   LOAD_TYPE_ORDER,
-  LOAD_TYPE_PRESETS
+  LOAD_TYPE_PRESETS,
+  parseLoadValueText
 } from '../src/lib/loadRules.js';
 import { buildEngineeringReportModel } from '../src/lib/reportModel.js';
 import { buildEngineeringPdfBytes, encodePdfTextString } from '../src/lib/pdfReport.js';
@@ -518,5 +522,94 @@ describe('structured proposed load types, EVEMS/EMS zero-control, and removed-lo
     assert.ok(frModel.verificationItems.some((v) => v.includes('Crédits de charges retirées')));
     const frPdf = Buffer.from(buildEngineeringPdfBytes(frModel)).toString('latin1');
     assert.ok(frPdf.includes('-20.0'));
+  });
+
+  it('converts A, kW, and W load inputs (including inline "5kW" / "5000W") and keeps blank typical placeholders at 0 A', () => {
+    // 5 kW baseboard heater at 240 V -> 5000 / 240 = 20.8333... A
+    assert.ok(Math.abs(convertLoadInputToAmps(5, 'kW', 240) - 5000 / 240) < 1e-12);
+    assert.ok(Math.abs(convertLoadInputToAmps(5000, 'W', 240) - 5000 / 240) < 1e-12);
+    assert.ok(Math.abs(convertLoadInputToAmps(5, 'kW', 208) - 5000 / 208) < 1e-12);
+    assert.strictEqual(convertLoadInputToAmps(25, 'A', 240), 25);
+
+    // Inline unit parsing (e.g. "5kW", "5 kW", "5,5 kW", "5000W", "32 A", "-5kW", blank, and partial typing)
+    assert.deepStrictEqual(parseLoadValueText('5kW', 'A'), {
+      status: 'valid',
+      value: 5,
+      unit: 'kW',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('5 kW', 'A'), {
+      status: 'valid',
+      value: 5,
+      unit: 'kW',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('5,5 kW', 'A'), {
+      status: 'valid',
+      value: 5.5,
+      unit: 'kW',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('5000W', 'kW'), {
+      status: 'valid',
+      value: 5000,
+      unit: 'W',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('32 A', 'kW'), {
+      status: 'valid',
+      value: 32,
+      unit: 'A',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('-5kW', 'A'), {
+      status: 'valid',
+      value: -5,
+      unit: 'kW',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('25', 'A'), {
+      status: 'valid',
+      value: 25,
+      unit: 'A',
+      unitExplicit: false
+    });
+    assert.deepStrictEqual(parseLoadValueText('', 'kW'), { status: 'empty' });
+    assert.deepStrictEqual(parseLoadValueText('-', 'kW'), { status: 'empty' });
+    assert.deepStrictEqual(parseLoadValueText('5k', 'A'), { status: 'invalid' });
+
+    // Every preset exposes bilingual typical placeholders across A, kW, and W (non-empty)
+    for (const id of LOAD_TYPE_ORDER) {
+      const preset = getLoadTypePreset(id);
+      assert.ok(LOAD_INPUT_UNITS.includes(preset.defaultInputUnit), id);
+      for (const u of LOAD_INPUT_UNITS) {
+        assert.ok(formatTypicalPlaceholder(id, u, 'en').startsWith('e.g. '), `${id}/${u}/en`);
+        assert.ok(formatTypicalPlaceholder(id, u, 'fr').startsWith('ex. '), `${id}/${u}/fr`);
+      }
+    }
+    assert.strictEqual(LOAD_TYPE_PRESETS['removed-baseboards'].defaultInputUnit, 'kW');
+    assert.strictEqual(formatTypicalPlaceholder('removed-baseboards', 'kW', 'en'), 'e.g. 5 kW');
+    assert.strictEqual(formatTypicalPlaceholder('removed-baseboards', 'kW', 'fr'), 'ex. 5 kW');
+
+    // Blank newly added load contributes 0 A (typical placeholder never leaks into calculation)
+    const blankInputs: PanelInputs = {
+      ...baseInputs('ON'),
+      newLoads: [
+        {
+          id: 'blank-hp',
+          loadType: 'heat-pump',
+          name: 'Heat pump (MCA)',
+          amps: 0,
+          inputValue: undefined,
+          inputUnit: 'A',
+          continuous: true,
+          demandFactorPercent: 100
+        }
+      ]
+    };
+    const blankSummary = computePanelSummary(blankInputs, 40);
+    assert.strictEqual(blankSummary.proposedLoadsAmps, 0);
+    assert.strictEqual(blankSummary.totalAugmentedAmps, 50); // 40 * 1.25 only
+    assert.strictEqual(blankSummary.availableMarginAmps, 50);
   });
 });

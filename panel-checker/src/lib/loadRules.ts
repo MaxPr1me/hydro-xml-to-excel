@@ -1,13 +1,18 @@
-import type { JurisdictionId, ProposedLoadType } from '../types';
+import type { JurisdictionId, LoadInputUnit, ProposedLoadType } from '../types';
 import type { LocalizedText } from './jurisdictions';
 
 export type ZeroControlKind = 'none' | 'evems' | 'ems' | 'interlock';
+
+export const LOAD_INPUT_UNITS: LoadInputUnit[] = ['A', 'kW', 'W'];
 
 export interface LoadTypePreset {
   id: ProposedLoadType;
   label: LocalizedText;
   defaultName: LocalizedText;
-  defaultAmps: number;
+  /** Typical reference values displayed only as light-grey placeholders (never added to calculations). */
+  typicalValues: Record<LoadInputUnit, string>;
+  /** Most natural input unit preselected when choosing this load type. */
+  defaultInputUnit: LoadInputUnit;
   defaultDemandFactorPercent: number;
   continuous: boolean;
   isRemoval: boolean;
@@ -17,6 +22,70 @@ export interface LoadTypePreset {
   ruleGuidance: LocalizedText;
   defaultNote: (jurisdictionId: JurisdictionId) => LocalizedText;
   removalWarning?: LocalizedText;
+}
+
+export function convertLoadInputToAmps(value: number, unit: LoadInputUnit, voltage: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+  const effectiveVoltage = Number.isFinite(voltage) && voltage > 0 ? voltage : 240;
+  if (unit === 'kW') {
+    return (value * 1000) / effectiveVoltage;
+  }
+  if (unit === 'W') {
+    return value / effectiveVoltage;
+  }
+  return value;
+}
+
+export type ParsedLoadValue =
+  | { status: 'empty' }
+  | { status: 'invalid' }
+  | { status: 'valid'; value: number; unit: LoadInputUnit; unitExplicit: boolean };
+
+/**
+ * Parses a proposed load input such as "25", "5kW", "5 kW", "5,5 kW", "5000W", "32 A", or "-5kW".
+ * Recognizes inline unit suffixes so users can type values directly in A, kW, or W without switching dropdowns first.
+ */
+export function parseLoadValueText(raw: string, fallbackUnit: LoadInputUnit): ParsedLoadValue {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '-' || trimmed === '+' || trimmed === '−' || trimmed === '.') {
+    return { status: 'empty' };
+  }
+  // Support Unicode minus and Canadian French decimal comma (when no decimal point is present).
+  let normalized = trimmed.replace(/−/g, '-');
+  if (normalized.includes(',') && !normalized.includes('.')) {
+    normalized = normalized.replace(',', '.');
+  }
+  const match = normalized.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(kw|w|amps?|amp[èe]res?|a)?$/i);
+  if (!match) {
+    return { status: 'invalid' };
+  }
+  const value = Number(match[1]);
+  if (!Number.isFinite(value)) {
+    return { status: 'invalid' };
+  }
+  const suffix = match[2]?.toLowerCase();
+  if (!suffix) {
+    return { status: 'valid', value, unit: fallbackUnit, unitExplicit: false };
+  }
+  if (suffix === 'kw') {
+    return { status: 'valid', value, unit: 'kW', unitExplicit: true };
+  }
+  if (suffix === 'w') {
+    return { status: 'valid', value, unit: 'W', unitExplicit: true };
+  }
+  return { status: 'valid', value, unit: 'A', unitExplicit: true };
+}
+
+export function formatTypicalPlaceholder(
+  loadType: ProposedLoadType | undefined,
+  unit: LoadInputUnit,
+  lang: 'en' | 'fr'
+): string {
+  const preset = getLoadTypePreset(loadType);
+  const sample = preset.typicalValues[unit];
+  return lang === 'fr' ? `ex. ${sample} ${unit}` : `e.g. ${sample} ${unit}`;
 }
 
 export const DEFAULT_PROPOSED_LOAD_TYPE: ProposedLoadType = 'heat-pump';
@@ -55,14 +124,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Heat pump (MCA)',
       fr: 'Thermopompe (MCA)'
     },
-    defaultAmps: 25,
+    typicalValues: { A: '25', kW: '6', W: '6000' },
+    defaultInputUnit: 'A',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Enter nameplate MCA (or rated full-load current) — 100% demand factor',
-      fr: 'Entrez le MCA de la plaque signalétique (ou courant nominal) — facteur de demande 100 %'
+      en: 'Enter nameplate MCA (A) or power (kW / W) — 100% demand factor',
+      fr: 'Entrez le MCA de la plaque signalétique (A) ou la puissance (kW / W) — facteur de demande 100 %'
     },
     ruleGuidance: {
       en: 'Heat pumps are taken at 100% demand factor (Section 62 electric heating demand factors do not apply). Add any non-interlocked supplementary heat separately.',
@@ -84,14 +154,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Supplementary electric heat',
       fr: 'Chauffage électrique d’appoint'
     },
-    defaultAmps: 20,
+    typicalValues: { A: '20.8', kW: '5', W: '5000' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'interlock',
     inputPrompt: {
-      en: 'Enter rated amps of duct heater / strip heat operating with heat pump',
-      fr: 'Entrez les ampères du chauffage d’appoint (serpentin / conduit) fonctionnant avec la thermopompe'
+      en: 'Enter duct heater / strip heat rating in kW, W, or A (e.g. 5 kW)',
+      fr: 'Entrez la puissance du chauffage d’appoint en kW, W ou A (ex. 5 kW)'
     },
     ruleGuidance: {
       en: 'Electric furnaces and duct heaters use 100% (Rule 62-118). If permanently connected resistance heaters have individual room thermostats (>10 kW), confirm 75% excess factor under Rule 62-118 3). If interlocked so it cannot run with the heat pump, Rule 8-106 2) applies.',
@@ -113,14 +184,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Backup electric heat',
       fr: 'Chauffage électrique de secours'
     },
-    defaultAmps: 40,
+    typicalValues: { A: '41.7', kW: '10', W: '10000' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'interlock',
     inputPrompt: {
-      en: 'Enter backup / emergency heater rated amps (check interlock if non-coincident with heat pump)',
-      fr: 'Entrez les ampères du chauffage de secours (cochez verrouillage si non simultané avec la thermopompe)'
+      en: 'Enter backup / emergency heater rating in kW, W, or A (e.g. 10 kW; check interlock if non-coincident)',
+      fr: 'Entrez la puissance du chauffage de secours en kW, W ou A (ex. 10 kW; cochez verrouillage si non simultané)'
     },
     ruleGuidance: {
       en: 'Separate from supplementary heat: when mechanically/electrically interlocked so backup heat cannot operate simultaneously with the heat pump (Rule 8-106 2)), include only the larger load and set the smaller to 0 A. Without an interlock, include at 100% (duct/furnace) or Section 62.',
@@ -142,14 +214,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'EV Charger (EVSE)',
       fr: 'Borne de recharge VÉ'
     },
-    defaultAmps: 32,
+    typicalValues: { A: '32', kW: '7.7', W: '7680' },
+    defaultInputUnit: 'A',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'evems',
     inputPrompt: {
-      en: 'Enter EVSE continuous output amps (e.g. 32 A, 40 A, 48 A) — 100%, or 0 A with compliant EVEMS',
-      fr: 'Entrez le courant continu de la borne (ex. 32 A, 40 A, 48 A) — 100 %, ou 0 A avec SGEVÉ conforme'
+      en: 'Enter EVSE output in A, kW, or W (e.g. 32 A, 40 A, 48 A) — 100%, or 0 A with compliant EVEMS',
+      fr: 'Entrez la sortie de la borne en A, kW ou W (ex. 32 A, 40 A, 48 A) — 100 %, ou 0 A avec SGEVÉ conforme'
     },
     ruleGuidance: {
       en: '100% demand factor under Rule 8-200 1)a)vi). Where controlled by a compliant EVEMS / Energy Management System that monitors the service and controls loads per Rule 8-500 (Rule 8-106 11)), the EVSE load is not required to be added (0 A).',
@@ -173,14 +246,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Removed electric baseboards',
       fr: 'Plinthes électriques retirées'
     },
-    defaultAmps: 15,
+    typicalValues: { A: '20.8', kW: '5', W: '5000' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: false,
     isRemoval: true,
     zeroControlKind: 'none',
     inputPrompt: {
-      en: 'Enter removed baseboard load (applied as negative −A deduction; confirm with AHJ)',
-      fr: 'Entrez la charge des plinthes retirées (déduite en −A; confirmer auprès de l’AC)'
+      en: 'Enter removed baseboard rating in kW, W, or A (e.g. 5 kW — deducted as −A; confirm with AHJ)',
+      fr: 'Entrez la charge des plinthes retirées en kW, W ou A (ex. 5 kW — déduite en −A; confirmer auprès de l’AC)'
     },
     ruleGuidance: {
       en: 'Applied as a negative credit (−A). Confirm acceptable credit factor (e.g. 75% vs. 100% or 0%) with the AHJ, as removed baseboards may not have operated simultaneously at 100% during the historical peak.',
@@ -203,14 +277,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Electric baseboards / space heating',
       fr: 'Plinthes / chauffage électrique'
     },
-    defaultAmps: 20,
+    typicalValues: { A: '20.8', kW: '5', W: '5000' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Enter rated amps — 100% for furnaces/duct heaters or first 10 kW; 75% on excess >10 kW w/ room thermostats',
-      fr: 'Entrez les ampères — 100 % pour fournaises/conduits ou 1ers 10 kW; 75 % de l’excédent > 10 kW avec thermostats par pièce'
+      en: 'Enter heater rating in kW, W, or A (e.g. 5 kW) — 100% first 10 kW; 75% excess w/ room thermostats',
+      fr: 'Entrez la puissance en kW, W ou A (ex. 5 kW) — 100 % 1ers 10 kW; 75 % excédent avec thermostats par pièce'
     },
     ruleGuidance: {
       en: 'CEC Rule 62-118 3): 100% of first 10 kW (41.7 A @ 240 V) plus 75% of balance when each heated area has automatic thermostatic control. Electric furnaces, duct heaters, and thermal storage use 100%.',
@@ -232,14 +307,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Hot tub / spa',
       fr: 'Spa / bain tourbillon'
     },
-    defaultAmps: 40,
+    typicalValues: { A: '40', kW: '9.6', W: '9600' },
+    defaultInputUnit: 'A',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Enter nameplate rated amps — 100% demand factor',
-      fr: 'Entrez les ampères nominaux de la plaque — facteur de demande 100 %'
+      en: 'Enter nameplate rating in A, kW, or W — 100% demand factor',
+      fr: 'Entrez la valeur nominale en A, kW ou W — facteur de demande 100 %'
     },
     ruleGuidance: {
       en: 'Tankless water heaters, pools, hot tubs, spas, and steam units require a 100% demand factor under CEC Rule 8-200 1)a)v) (and ESA 8-3-16 Q3 / TSBC IB-EL 2023-01).',
@@ -261,14 +337,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Electric water heater',
       fr: 'Chauffe-eau électrique'
     },
-    defaultAmps: 16.7,
+    typicalValues: { A: '18.8', kW: '4.5', W: '4500' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: false,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Enter nameplate amps (e.g. 16.7 A for 4 kW tank; ~15–20 A HPWH) — 100% default',
-      fr: 'Entrez les ampères nominaux (ex. 16,7 A pour 4 kW; ~15–20 A thermopompe) — 100 % par défaut'
+      en: 'Enter nameplate rating in kW, W, or A (e.g. 4.5 kW tank or 15–20 A HPWH) — 100% default',
+      fr: 'Entrez la valeur nominale en kW, W ou A (ex. réservoir 4,5 kW ou 15–20 A thermopompe) — 100 % par défaut'
     },
     ruleGuidance: {
       en: 'Defaults to 100% conservatively for Rule 8-106 8) additions. Rule 8-200 1)a)vii) permits 25% in full dwelling calculations when an electric range is present — confirm with the AHJ before reducing below 100% on historical demand.',
@@ -290,18 +367,19 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Electric range',
       fr: 'Cuisinière électrique'
     },
-    defaultAmps: 25,
+    typicalValues: { A: '25', kW: '6', W: '6000' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: false,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Rule 8-200 1)a)iv): 6,000 W (25 A @ 240 V) for ≤12 kW range + 40% over 12 kW',
-      fr: 'Règle 8-200 1)a)iv) : 6 000 W (25 A à 240 V) pour ≤ 12 kW + 40 % au-delà de 12 kW'
+      en: 'Rule 8-200 1)a)iv): 6 kW (25 A @ 240 V) for ≤12 kW range + 40% over 12 kW',
+      fr: 'Règle 8-200 1)a)iv) : 6 kW (25 A à 240 V) pour ≤ 12 kW + 40 % au-delà de 12 kW'
     },
     ruleGuidance: {
-      en: 'CEC Rule 8-200 1)a)iv) calculates a single residential range ≤12 kW at 6,000 W (25.0 A @ 240 V), plus 40% of any rating exceeding 12 kW. Enter the Rule 8-200 demand amps at 100% (or full nameplate with adjusted factor).',
-      fr: 'La règle 8-200 1)a)iv) calcule une cuisinière résidentielle ≤ 12 kW à 6 000 W (25,0 A à 240 V), plus 40 % de la puissance au-delà de 12 kW. Saisissez les ampères calculés à 100 %.'
+      en: 'CEC Rule 8-200 1)a)iv) calculates a single residential range ≤12 kW at 6,000 W (25.0 A @ 240 V), plus 40% of any rating exceeding 12 kW. Enter the Rule 8-200 demand value at 100% (or full nameplate with adjusted factor).',
+      fr: 'La règle 8-200 1)a)iv) calcule une cuisinière résidentielle ≤ 12 kW à 6 000 W (25,0 A à 240 V), plus 40 % de la puissance au-delà de 12 kW. Saisissez la valeur calculée à 100 %.'
     },
     defaultNote: () => ({
       en: 'CEC 8-200 1)a)iv) (6 kW ≤12 kW + 40% excess)',
@@ -319,14 +397,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Electric clothes dryer',
       fr: 'Sécheuse électrique'
     },
-    defaultAmps: 20.8,
+    typicalValues: { A: '20.8', kW: '5', W: '5000' },
+    defaultInputUnit: 'kW',
     defaultDemandFactorPercent: 100,
     continuous: false,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Enter nameplate amps (e.g. 20.8 A for 5 kW dryer) — confirm 25% vs. 100% with AHJ',
-      fr: 'Entrez les ampères nominaux (ex. 20,8 A pour 5 kW) — confirmer 25 % c. 100 % auprès de l’AC'
+      en: 'Enter nameplate rating in kW, W, or A (e.g. 5 kW dryer) — confirm 25% vs. 100% with AHJ',
+      fr: 'Entrez la valeur nominale en kW, W ou A (ex. sécheuse 5 kW) — confirmer 25 % c. 100 % auprès de l’AC'
     },
     ruleGuidance: {
       en: 'Defaults conservatively to 100% for historical-demand additions. Full Rule 8-200 1)a)vii) calculations use 25% for loads >1,500 W when an electric range is present (100% up to 6 kW + 25% excess if no range) — confirm with AHJ.',
@@ -348,14 +427,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Air conditioner (MCA)',
       fr: 'Climatiseur (MCA)'
     },
-    defaultAmps: 18,
+    typicalValues: { A: '18', kW: '4.3', W: '4320' },
+    defaultInputUnit: 'A',
     defaultDemandFactorPercent: 100,
     continuous: true,
     isRemoval: false,
     zeroControlKind: 'interlock',
     inputPrompt: {
-      en: 'Enter nameplate MCA — 100% demand factor (non-coincident with electric space heat per Rule 8-106 3))',
-      fr: 'Entrez le MCA de la plaque — 100 % (non simultané avec chauffage électrique selon règle 8-106 3))'
+      en: 'Enter nameplate MCA (A) or power (kW / W) — 100% (non-coincident with electric heat per Rule 8-106 3))',
+      fr: 'Entrez le MCA (A) ou la puissance (kW / W) — 100 % (non simultané avec chauffage électrique selon 8-106 3))'
     },
     ruleGuidance: {
       en: 'Air conditioning is calculated at 100% demand factor (Rule 8-200 1)a)iii)). Under Rule 8-106 3), where interlocked or non-coincident with electric space heating, only the larger load need be used.',
@@ -377,14 +457,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Removed existing load',
       fr: 'Charge existante retirée'
     },
-    defaultAmps: 15,
+    typicalValues: { A: '15', kW: '3.6', W: '3600' },
+    defaultInputUnit: 'A',
     defaultDemandFactorPercent: 100,
     continuous: false,
     isRemoval: true,
     zeroControlKind: 'none',
     inputPrompt: {
-      en: 'Enter removed load amps (applied as negative −A deduction; confirm with AHJ)',
-      fr: 'Entrez les ampères de la charge retirée (déduite en −A; confirmer auprès de l’AC)'
+      en: 'Enter removed load in A, kW, or W (deducted as negative −A credit; confirm with AHJ)',
+      fr: 'Entrez la charge retirée en A, kW ou W (déduite en crédit −A; confirmer auprès de l’AC)'
     },
     ruleGuidance: {
       en: 'Applied as a negative credit (−A). Confirm acceptance and demand factor with the AHJ before deducting removed equipment from historical 12-month demand.',
@@ -407,14 +488,15 @@ export const LOAD_TYPE_PRESETS: Record<ProposedLoadType, LoadTypePreset> = {
       en: 'Proposed load',
       fr: 'Charge proposée'
     },
-    defaultAmps: 10,
+    typicalValues: { A: '15', kW: '3.6', W: '3600' },
+    defaultInputUnit: 'A',
     defaultDemandFactorPercent: 100,
     continuous: false,
     isRemoval: false,
     zeroControlKind: 'ems',
     inputPrompt: {
-      en: 'Enter amps (use negative value for a removal credit), demand factor %, and CEC note',
-      fr: 'Entrez les ampères (valeur négative pour crédit de retrait), facteur de demande % et note CCÉ'
+      en: 'Enter load in A, kW, or W (e.g. 5 kW; negative for removal credit), demand factor %, and CEC note',
+      fr: 'Entrez la charge en A, kW ou W (ex. 5 kW; valeur négative pour crédit de retrait), facteur % et note CCÉ'
     },
     ruleGuidance: {
       en: 'Apply the applicable CSA C22.1 Section 8 / Section 62 demand factor and confirm with your local Authority Having Jurisdiction.',
