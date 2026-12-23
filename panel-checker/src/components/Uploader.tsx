@@ -15,14 +15,22 @@ import type { ExcelWorkerResponse } from '../workers/excelParser';
 import { trackAnalysisError, trackFileUpload } from '../analytics';
 import { useI18n } from '../content/i18n';
 
+export interface UploadMetadata {
+  fileName?: string;
+  format?: 'csv' | 'excel' | 'xml';
+  warning?: string;
+}
+
 interface Props {
   mode: UploadMode;
   onModeChange: (mode: UploadMode) => void;
-  onPreview: (preview: CsvPreview) => void;
-  onParsedData: (result: MappingResult) => void;
+  onUploadStart?: () => void;
+  onUploadError?: () => void;
+  onPreview: (preview: CsvPreview, meta?: UploadMetadata) => void;
+  onParsedData: (result: MappingResult, meta?: UploadMetadata) => void;
 }
 
-export default function Uploader({ mode, onModeChange, onPreview, onParsedData }: Props) {
+export default function Uploader({ mode, onModeChange, onUploadStart, onUploadError, onPreview, onParsedData }: Props) {
   const { copy, translateError } = useI18n();
   const modes: Array<{ id: UploadMode; title: string; description: string }> = [
     { id: 'flexible', title: copy.uploader.flexibleTitle, description: copy.uploader.flexibleDescription },
@@ -32,6 +40,7 @@ export default function Uploader({ mode, onModeChange, onPreview, onParsedData }
   const inputRef = useRef<HTMLInputElement | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const jobIdRef = useRef(0);
+  const uploadSessionRef = useRef(0);
   const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -100,6 +109,8 @@ export default function Uploader({ mode, onModeChange, onPreview, onParsedData }
       };
       const handleError = (event: ErrorEvent) => {
         cleanup();
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
         reject(new Error(event.message || 'Excel worker crashed.'));
       };
       worker.addEventListener('message', handleMessage as EventListener);
@@ -108,9 +119,29 @@ export default function Uploader({ mode, onModeChange, onPreview, onParsedData }
     });
   }, [ensureWorker]);
 
+  const handleModeSelect = useCallback(
+    (nextMode: UploadMode) => {
+      if (nextMode === mode) return;
+      uploadSessionRef.current += 1;
+      if (busyRef.current && workerRef.current) {
+        workerRef.current.terminate();
+        workerRef.current = null;
+      }
+      busyRef.current = false;
+      setIsLoading(false);
+      setStatusMessage(null);
+      setPerformanceWarning(null);
+      setError(null);
+      onModeChange(nextMode);
+    },
+    [mode, onModeChange]
+  );
+
   const handleFiles = useCallback(async (file: File) => {
     if (busyRef.current) return;
+    const sessionId = ++uploadSessionRef.current;
     busyRef.current = true;
+    onUploadStart?.();
     setError(null);
     setIsLoading(true);
     setStatusMessage(null);
@@ -121,65 +152,85 @@ export default function Uploader({ mode, onModeChange, onPreview, onParsedData }
         const message = 'Upload CSV, XLSX, or Green Button XML files.';
         trackAnalysisError({ stage: 'upload', errorCode: 'UNSUPPORTED_EXTENSION' });
         setError(message);
+        onUploadError?.();
         return;
       }
       if (mode === 'ns-power-smoc' && format !== 'excel') {
         const message = 'NS Power SMOC uploads must be Excel workbooks (.xlsx).';
         trackAnalysisError({ stage: 'upload', errorCode: 'INVALID_MODE_FILETYPE' });
         setError(message);
+        onUploadError?.();
         return;
       }
       trackFileUpload({ fileType: toFileType(format), isSample: false, approxSizeKb: Math.round(file.size / 1024), mode: toAnalyticsMode(mode) });
       if (format === 'excel') {
         setStatusMessage(mode === 'ns-power-smoc' ? 'Parsing NS Power SMOC Excel data…' : 'Parsing Excel data…');
         const result = await parseExcelOffThread(await readFileBuffer(file));
+        if (uploadSessionRef.current !== sessionId) return;
         setPerformanceWarning(result.warning ?? null);
-        if (mode === 'ns-power-smoc') onParsedData(parseNsPowerSmocRows(result.preview.columns, result.preview.rows));
-        else onPreview(result.preview);
+        const meta: UploadMetadata = { fileName: file.name, format: 'excel', warning: result.warning };
+        if (mode === 'ns-power-smoc') onParsedData(parseNsPowerSmocRows(result.preview.columns, result.preview.rows), meta);
+        else onPreview(result.preview, meta);
       } else if (format === 'csv') {
-        onPreview(parseCsv(await file.text()));
+        const preview = parseCsv(await file.text());
+        if (uploadSessionRef.current !== sessionId) return;
+        onPreview(preview, { fileName: file.name, format: 'csv' });
       } else {
         setStatusMessage('Parsing XML data…');
         const preview = parseGreenButtonXml(await file.text());
+        if (uploadSessionRef.current !== sessionId) return;
+        const meta: UploadMetadata = { fileName: file.name, format: 'xml' };
         const mapping = resolveKnownXmlMapping(preview);
         if (mapping) {
           try {
             const mapped = mapRecords(preview, mapping);
             setStatusMessage('Recognized XML format — skipping manual mapping.');
-            onParsedData(mapped);
+            onParsedData(mapped, meta);
           } catch (err) {
             setError((err as Error).message || 'We could not auto-map the XML file. Map the columns manually to continue.');
-            onPreview(preview);
+            onPreview(preview, meta);
           }
         } else {
           setError('XML parsed, but we could not detect the timestamp and kWh fields. Map them manually to continue.');
-          onPreview(preview);
+          onPreview(preview, meta);
         }
       }
     } catch (err) {
+      if (uploadSessionRef.current !== sessionId) return;
       const message = (err as Error).message || 'Unable to parse the file.';
       setError(message);
+      onUploadError?.();
       trackAnalysisError({ stage: 'upload', errorCode: resolveUploadErrorCode(message) });
     } finally {
-      busyRef.current = false;
-      setStatusMessage(null);
-      setIsLoading(false);
+      if (uploadSessionRef.current === sessionId) {
+        busyRef.current = false;
+        setStatusMessage(null);
+        setIsLoading(false);
+      }
     }
-  }, [mode, onParsedData, onPreview, parseExcelOffThread, readFileBuffer]);
+  }, [mode, onParsedData, onPreview, onUploadError, onUploadStart, parseExcelOffThread, readFileBuffer]);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         {modes.map((option) => (
-          <button key={option.id} type="button" onClick={() => onModeChange(option.id)} className={`flex-1 min-w-[180px] rounded-2xl border px-4 py-3 text-left shadow-sm transition ${mode === option.id ? 'border-brand-600 bg-brand-50 text-brand-900' : 'border-slate-200 bg-white text-slate-800 hover:border-brand-300'}`}>
+          <button key={option.id} type="button" onClick={() => handleModeSelect(option.id)} className={`flex-1 min-w-[180px] rounded-2xl border px-4 py-3 text-left shadow-sm transition ${mode === option.id ? 'border-brand-600 bg-brand-50 text-brand-900' : 'border-slate-200 bg-white text-slate-800 hover:border-brand-300'}`}>
             <p className="text-sm font-semibold">{option.title}</p>
             <p className="text-xs text-slate-600">{option.description}</p>
           </button>
         ))}
       </div>
 
-      <label htmlFor="file" className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-brand-500 bg-white/80 px-6 py-12 text-center text-brand-900 shadow-sm hover:bg-brand-50" onDragOver={(event) => event.preventDefault()} onDrop={async (event) => {event.preventDefault(); const file = event.dataTransfer.files?.[0]; if (file) await handleFiles(file);}}>
-        <ArrowUpTrayIcon className="h-10 w-10 text-brand-500" />
+      <div
+        className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-brand-500 bg-white/80 px-6 py-12 text-center text-brand-900 shadow-sm hover:bg-brand-50"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={async (event) => {
+          event.preventDefault();
+          const file = event.dataTransfer.files?.[0];
+          if (file) await handleFiles(file);
+        }}
+      >
+        <ArrowUpTrayIcon className="h-10 w-10 text-brand-500" aria-hidden />
         <div>
           <p className="text-lg font-semibold">{copy.uploader.dragTitle}</p>
           <p className="text-sm text-slate-500">{mode === 'ns-power-smoc' ? copy.uploader.dragSmoc : copy.uploader.dragFlexible}</p>
@@ -188,8 +239,8 @@ export default function Uploader({ mode, onModeChange, onPreview, onParsedData }
         <button type="button" className="rounded-full bg-accent-400 px-5 py-2 text-sm font-semibold text-brand-900 shadow" onClick={() => inputRef.current?.click()} disabled={isLoading}>
           {isLoading ? copy.uploader.parsing : copy.uploader.browse}
         </button>
-        <input id="file" ref={inputRef} type="file" accept=".csv,.xls,.xlsx,.xml,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/xml" className="sr-only" onChange={async (event) => {const file = event.target.files?.[0]; if (file) {await handleFiles(file); event.target.value='';}}} />
-      </label>
+        <input id="file" ref={inputRef} type="file" aria-label={copy.uploader.browse} accept=".csv,.xls,.xlsx,.xml,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/xml" className="sr-only" onChange={async (event) => {const file = event.target.files?.[0]; if (file) {await handleFiles(file); event.target.value='';}}} />
+      </div>
 
       <div className="space-y-1">
         {statusMessage && <p className="text-sm text-brand-700">{translateError(statusMessage)}</p>}

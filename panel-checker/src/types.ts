@@ -1,6 +1,22 @@
 export type IntervalUnit = 'kWh' | 'kW' | 'Amps';
 export type UploadMode = 'flexible' | 'ns-power-smoc';
 
+export type JurisdictionId =
+  | 'CEC'
+  | 'AB'
+  | 'BC'
+  | 'MB'
+  | 'NB'
+  | 'NL'
+  | 'NS'
+  | 'NT'
+  | 'NU'
+  | 'ON'
+  | 'PE'
+  | 'QC'
+  | 'SK'
+  | 'YT';
+
 export interface IntervalDatum {
   timestamp: Date;
   value: number; // original measurement
@@ -24,6 +40,9 @@ export interface AnalysisState {
   data: IntervalDatum[];
   manualPeak?: ManualPeakEstimate | null;
   mode?: UploadMode;
+  sourceFileName?: string;
+  sourceFormat?: 'csv' | 'excel' | 'xml';
+  parseWarning?: string;
 }
 
 export interface CsvPreview {
@@ -51,6 +70,10 @@ export interface LoadEntry {
   name: string;
   amps: number;
   continuous: boolean;
+  /** Optional demand factor percentage applied to the load nameplate amps (defaults to 100%). */
+  demandFactorPercent?: number;
+  /** Optional engineering or code reference note (e.g., "CEC 8-200 1)a)v)"). */
+  notes?: string;
 }
 
 export interface PanelInputs {
@@ -71,5 +94,21 @@ export interface PanelVerdict {
   availableMargin: number;
   status: 'OK' | 'Upgrade';
   message: string;
-  proposedLoads: Array<Pick<LoadEntry, 'name' | 'amps' | 'continuous'>>;
+  proposedLoads: Array<Pick<LoadEntry, 'name' | 'amps' | 'continuous' | 'demandFactorPercent' | 'notes'>>;
+}
+
+export interface ReportAdminPrefill {
+  projectAddress?: string;
+  permitReference?: string;
+  siteContact?: string;
+  descriptionOfWork?: string;
+  utilityName?: string;
+  utilityOther?: string;
+  dataSourceDescription?: string;
+  preparerName?: string;
+  preparerOrganization?: string;
+  preparerRole?: string;
+  preparerRoleOther?: string;
+  preparerLicence?: string;
+  administrativeNotes?: string;
 }

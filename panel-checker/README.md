@@ -30,8 +30,10 @@ _The UI supports Canadian English and Canadian French with an in-header language
 - FR : Graphique de demande interactif Plotly.js avec bascule ampères/kWh, statistiques sur une année et exportation d’images JPG correspondant à l’affichage.
 - 🧮 Plain-language panel calculator that anchors to the absolute one-year max (×1.25), differentiates continuous vs. non-continuous loads, and lets you stack what-if scenarios.
 - 🧾 Manual entry path that converts a user-supplied peak kWh reading into amps so crews can run the calculator even when no file is available; the UI clearly flags these runs as unverified and disables the graph.
-- 📄 Download-ready PDF summary that embeds the demand profile chart (or a placeholder when no graph exists), highlights the verdict, and lists proposed loads in a permit-friendly layout; sections that do not fit on one page continue onto additional pages.
-- FR : Résumé PDF prêt à télécharger qui intègre le graphique de demande (ou un espace réservé sans graphique), met en évidence la conclusion et présente les charges proposées dans une mise en page adaptée aux permis; les sections qui ne tiennent pas sur une page se poursuivent sur les pages suivantes.
+- 📄 Download-ready fillable AcroForm PDF engineering calculation sheet (2 US Letter pages by default, adding continuation pages only for large load schedules): locked calculations, jurisdiction-aware regulatory references and compatible wording dropdowns, editable administrative and preparer sign-off fields, and a print-optimized vector demand profile chart (no web UI screenshots, no PDF JavaScript or XFA).
+- FR : Feuille de calcul d’ingénierie PDF AcroForm remplissable prête à télécharger (2 pages format lettre US par défaut, avec pages de suite au besoin) : calculs verrouillés, références réglementaires et menus déroulants compatibles selon la compétence, champs administratifs et de signature modifiables, et profil de demande vectoriel optimisé pour l’impression (sans capture d’écran ni script PDF/XFA).
+- 🗺️ Jurisdiction-aware workflow covering all 13 Canadian provinces and territories plus a General Canadian Electrical Code (CEC) option: select province/territory before uploading, switch jurisdictions on the Results page without re-uploading data, and view transparent assumption updates and verified vs. fallback regulatory notices.
+- FR : Flux de travail adapté à la compétence couvrant les 13 provinces et territoires du Canada ainsi qu’une option générale du Code canadien de l’électricité (CCÉ) : sélection avant le téléversement, changement de compétence sur la page Résultats sans nouveau téléversement, mises à jour transparentes des hypothèses et avis réglementaires vérifiés ou de repli.
 - 🌐 English/French copy (including validation errors, chart controls, and JPG/PDF exports), large tap targets, and tablet-friendly layout for field use.
 - 🛟 If a page fails to render, a bilingual error panel with a reload button replaces the blank screen, and browsers that block local storage (for example strict privacy modes) still load the app; the language choice is simply not remembered.
 - FR : Si une page ne s’affiche pas, un panneau d’erreur bilingue avec un bouton de rechargement remplace l’écran vide. L’application se charge aussi dans les navigateurs qui bloquent le stockage local (par exemple, en mode de confidentialité strict); le choix de langue n’est alors pas mémorisé.
@@ -52,6 +54,15 @@ _The UI supports Canadian English and Canadian French with an in-header language
 - **Flexible interval data** accepts CSV, XLSX, and Green Button XML. Timestamp headers are detected by name, and cadence is inferred from the first several dozen valid rows. The value column defaults to an energy or demand header in English or French (for example `Usage (KWH)`, `Net Consumption (kWh)`, or `Consommation`) instead of account, meter, or ID columns; you can still change it in the mapper.
 - **Les données d’intervalle flexibles** acceptent les fichiers CSV, XLSX et XML Green Button. Les en-têtes d’horodatage sont détectés par leur nom et la cadence est déduite des premières dizaines de lignes valides. La colonne de valeur privilégie par défaut un en-tête d’énergie ou de demande en anglais ou en français (par exemple `Usage (KWH)`, `Net Consumption (kWh)` ou `Consommation`) plutôt qu’une colonne de compte, de compteur ou d’identifiant; vous pouvez toujours la modifier dans le mappeur.
 - **NS Power SMOC data** expects the Interval Period End Timestamp Local column and Max A(a)/Max A(c) fields on the first worksheet of an XLSX export. Amperage is derived from the highest phase per interval; malformed timestamps or missing Max A columns raise immediate errors.
+
+### Jurisdiction configuration and fillable PDF reports / Configuration des compétences et rapports PDF remplissables
+
+- EN: Jurisdiction metadata, regulatory references, calculation defaults, utility lists, compatible PDF wording options, and configurable preparer sign-off requirements are centralized in `panel-checker/src/lib/jurisdictions.ts` so future regulatory updates can be applied without rewriting UI or PDF code.
+- FR : Les métadonnées de compétence, références réglementaires, valeurs par défaut, listes de services publics, formulations PDF compatibles et exigences de signature du préparateur sont centralisées dans `panel-checker/src/lib/jurisdictions.ts` afin d’intégrer de futures mises à jour sans réécrire l’interface ni le générateur PDF.
+- EN: Verified provincial bulletins currently configured: British Columbia (`Technical Safety BC IB-EL 2023-01 Rev. 2`, March 2025, 2024 BC Electrical Code) and Ontario (`ESA Bulletin 8-3-16`, May 2025, 2024 OESC 29th Edition). Nova Scotia adopts CSA C22.1:24 (Safety Bulletin 2024-35) and retains SPARK's 80% breaker loading default for NS / NS Power SMOC workflows with explicit utility verification notices. All other provinces, territories, and the General CEC option retain a transparent General CEC Rule 8-106 8) fallback requiring AHJ confirmation.
+- FR : Bulletins provinciaux vérifiés configurés : Colombie-Britannique (`Technical Safety BC IB-EL 2023-01 rév. 2`, mars 2025, Code électrique de la C.-B. 2024) et Ontario (`Bulletin ESA 8-3-16`, mai 2025, CSEO 2024, 29e édition). La Nouvelle-Écosse adopte CSA C22.1:24 (bulletin 2024-35) et conserve le chargement du disjoncteur à 80 % par défaut dans SPARK avec avis explicite de confirmation auprès du service public inspecteur. Les autres provinces, territoires et l’option CCÉ général utilisent un repli transparent selon la règle 8-106 8) exigeant confirmation auprès de l’AC.
+- EN: Representative synthetic sample PDF reports (no real customer data or PII) are stored in `panel-checker/samples/` for British Columbia, Ontario, Nova Scotia, and General CEC (English and Canadian French).
+- FR : Des rapports PDF d’exemple synthétiques (sans données réelles ni renseignements personnels) se trouvent dans `panel-checker/samples/` pour la Colombie-Britannique, l’Ontario, la Nouvelle-Écosse et le CCÉ général (anglais et français canadien).
 
 ## Tech stack
 
@@ -117,9 +128,11 @@ npm run build
 npm run preview
 ```
 
-Then visit `http://localhost:4173/<repo-name>/` (replace `<repo-name>` with your repository name if you forked the project).
-The preview server falls back to `index.html` for deep links, so browsing to that prefixed URL mirrors GitHub Pages and confirms
-that icons, the manifest, and bundled JavaScript load from relative paths.
+Then visit `http://localhost:4173/` to verify the production build, CSP, icons, manifest, and service worker locally (`vite preview`
+serves `dist/` from `/`). To test a GitHub Pages `/<repo-name>/` subpath locally, serve `dist/` mounted under `/<repo-name>/` with a
+static file server (for example by copying `dist/` into a temporary `<repo-name>/` directory), confirming that relative `./assets/`
+and `./spark-logo.svg` URLs resolve cleanly under the subpath.
+- FR : Ouvrez ensuite `http://localhost:4173/` pour vérifier localement la compilation de production, la CSP, les icônes, le manifeste et le service worker (`vite preview` sert `dist/` à partir de `/`). Pour tester localement un sous-chemin GitHub Pages `/<nom-du-dépôt>/`, servez `dist/` monté sous `/<nom-du-dépôt>/` avec un serveur de fichiers statiques afin de confirmer que les chemins relatifs `./assets/` et `./spark-logo.svg` se résolvent correctement.
 
 If you publish under a custom domain, set `VITE_REPO_URL=https://github.com/<owner>/<repo>` before running `npm run build`.
 The footer License/Licence link is fork-safe: it uses `VITE_REPO_URL` when set, otherwise derives `owner/repo` from

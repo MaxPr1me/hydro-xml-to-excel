@@ -452,10 +452,14 @@ function espiNumber(parent: Element | Document, tag: string): number | null {
 }
 
 function readIntervalReadings(parent: Element | Document): GreenButtonReading[] {
-  return Array.from(parent.getElementsByTagNameNS(ESPI_NS, 'IntervalReading')).map((node) => ({
-    start: Number(node.getElementsByTagNameNS(ESPI_NS, 'start')[0]?.textContent ?? ''),
-    value: Number(node.getElementsByTagNameNS(ESPI_NS, 'value')[0]?.textContent ?? '')
-  }));
+  return Array.from(parent.getElementsByTagNameNS(ESPI_NS, 'IntervalReading')).map((node) => {
+    const startText = node.getElementsByTagNameNS(ESPI_NS, 'start')[0]?.textContent?.trim();
+    const valueText = node.getElementsByTagNameNS(ESPI_NS, 'value')[0]?.textContent?.trim();
+    return {
+      start: startText ? Number(startText) : Number.NaN,
+      value: valueText ? Number(valueText) : Number.NaN
+    };
+  });
 }
 
 function readingTypeKey(href: string): string | null {
@@ -676,7 +680,7 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
   const records = raw.map((row) => toIntervalDatum(row.timestamp, row.value, mapping.unit, mapping.voltage, cadenceMinutes));
 
   const trimmed = enforceYearWindow(records);
-  const maxAmps = Math.max(...trimmed.map((item) => item.amps));
+  const maxAmps = maxDatumAmps(trimmed);
 
   return {
     data: trimmed,
@@ -801,7 +805,7 @@ function mergeDuplicateTimestamps(series: Array<{ timestamp: Date; amps: number 
 
 function finalizeNsPowerSeries(records: IntervalDatum[], cadenceMinutes: number): MappingResult {
   const trimmed = enforceYearWindow(records);
-  const maxAmps = Math.max(...trimmed.map((item) => item.amps));
+  const maxAmps = maxDatumAmps(trimmed);
 
   return {
     data: trimmed,
@@ -963,13 +967,23 @@ function mode(values: number[]): number {
   return winner;
 }
 
+function maxDatumAmps(records: IntervalDatum[]): number {
+  let max = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < records.length; i += 1) {
+    if (records[i].amps > max) {
+      max = records[i].amps;
+    }
+  }
+  return max;
+}
+
 export function computeDemandStats(records: IntervalDatum[]) {
   if (!records.length) {
     return null;
   }
   const amps = records.map((item) => item.amps).sort((a, b) => a - b);
   const ninetyFifth = percentile(amps, 0.95);
-  const max = Math.max(...amps);
+  const max = amps[amps.length - 1];
   return {
     cadenceMinutes: validateCadence(records).cadenceMinutes,
     maxAmps: max,
@@ -996,6 +1010,9 @@ function percentile(values: number[], pct: number) {
 }
 
 export function parseXml(text: string): Document {
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(text)) {
+    throw new Error('Uploaded XML cannot contain DOCTYPE or entity declarations.');
+  }
   const parser = new DOMParser();
   const doc = parser.parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror')) {

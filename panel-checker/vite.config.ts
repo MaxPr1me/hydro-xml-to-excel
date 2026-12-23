@@ -9,7 +9,7 @@ const GOOGLE_ANALYTICS_HOSTS = 'https://*.google-analytics.com https://*.googlet
 const INLINE_SCRIPT_PATTERN = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
 const CHARSET_META_PATTERN = /<meta charset="[^"]*"\s*\/?>/i;
 
-function injectContentSecurityPolicy(html) {
+function injectContentSecurityPolicy(html: string) {
   // Browsers hash inline scripts after HTML parsing, which normalizes CRLF to LF.
   const scriptHashes = Array.from(html.matchAll(INLINE_SCRIPT_PATTERN), (match) => {
     const digest = createHash('sha256').update(match[1].replace(/\r\n?/g, '\n')).digest('base64');
@@ -42,7 +42,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'spark-logo.svg', 'sample-15min.csv'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'spark-logo.svg'],
       workbox: {
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024
       },

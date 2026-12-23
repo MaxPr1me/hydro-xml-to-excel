@@ -1,0 +1,582 @@
+import assert from 'assert';
+import { describe, it } from 'node:test';
+import {
+  computeDemandStats,
+  mapRecords,
+  parseGreenButtonXml,
+  parseXml,
+  resolveKnownXmlMapping
+} from '../src/lib/parse.js';
+import { installXmlDomParser } from './xmlDomHelper.js';
+
+installXmlDomParser();
+
+const HOURS_PER_YEAR = 365 * 24;
+const QUARTERS_PER_YEAR = 365 * 96;
+
+interface SyntheticReading {
+  start?: number | string | null;
+  duration?: number;
+  value?: number | string | null;
+  quality?: number;
+}
+
+interface SyntheticStreamSpec {
+  usagePointId?: string;
+  meterReadingId: string;
+  readingTypeId: string;
+  flowDirection: number;
+  accumulationBehaviour: number;
+  intervalLength: number;
+  powerOfTenMultiplier: number;
+  uom?: number;
+  commodity?: number;
+  kind?: number;
+  readings: SyntheticReading[];
+  splitBlocks?: number;
+}
+
+interface SyntheticFeedOptions {
+  tzOffset?: number;
+  dstOffset?: number;
+  espiPrefix?: string; // '' means inline default xmlns="http://naesb.org/espi"
+  atomPrefix?: string;
+  hostPrefix?: string;
+  reverseEntryOrder?: boolean;
+  includeLinks?: boolean;
+  streams: SyntheticStreamSpec[];
+}
+
+function buildGreenButtonXml(opts: SyntheticFeedOptions): string {
+  const ep = opts.espiPrefix ?? 'espi';
+  const ap = opts.atomPrefix ?? '';
+  const aTag = (name: string) => (ap ? `${ap}:${name}` : name);
+  const eTag = (name: string) => (ep ? `${ep}:${name}` : name);
+  const espiInlineAttr = ep === '' ? ' xmlns="http://naesb.org/espi"' : '';
+  const host = opts.hostPrefix ?? 'https://utility.example.test/espi/1_1/resource';
+  const includeLinks = opts.includeLinks ?? true;
+  const tzOffset = opts.tzOffset ?? -18000;
+  const dstOffset = opts.dstOffset ?? 3600;
+
+  const entries: string[] = [];
+
+  // LocalTimeParameters entry
+  entries.push(`
+    <${aTag('entry')}>
+      <${aTag('id')}>urn:uuid:ltp-1</${aTag('id')}>
+      ${includeLinks ? `<${aTag('link')} rel="self" href="${host}/LocalTimeParameters/1"/>` : ''}
+      <${aTag('content')}>
+        <${eTag('LocalTimeParameters')}${espiInlineAttr}>
+          <${eTag('dstEndRule')}>B40E2000</${eTag('dstEndRule')}>
+          <${eTag('dstOffset')}>${dstOffset}</${eTag('dstOffset')}>
+          <${eTag('dstStartRule')}>360E2000</${eTag('dstStartRule')}>
+          <${eTag('tzOffset')}>${tzOffset}</${eTag('tzOffset')}>
+        </${eTag('LocalTimeParameters')}>
+      </${aTag('content')}>
+    </${aTag('entry')}>`);
+
+  const seenReadingTypes = new Set<string>();
+  for (const s of opts.streams) {
+    const upPath = s.usagePointId ? `/UsagePoint/${s.usagePointId}` : '/UsagePoint/UP1';
+    if (!seenReadingTypes.has(s.readingTypeId)) {
+      seenReadingTypes.add(s.readingTypeId);
+      entries.push(`
+        <${aTag('entry')}>
+          <${aTag('id')}>urn:uuid:rt-${s.readingTypeId}</${aTag('id')}>
+          ${includeLinks ? `<${aTag('link')} rel="self" href="${host}/ReadingType/${s.readingTypeId}"/>` : ''}
+          <${aTag('content')}>
+            <${eTag('ReadingType')}${espiInlineAttr}>
+              <${eTag('accumulationBehaviour')}>${s.accumulationBehaviour}</${eTag('accumulationBehaviour')}>
+              <${eTag('commodity')}>${s.commodity ?? 1}</${eTag('commodity')}>
+              <${eTag('flowDirection')}>${s.flowDirection}</${eTag('flowDirection')}>
+              <${eTag('intervalLength')}>${s.intervalLength}</${eTag('intervalLength')}>
+              <${eTag('kind')}>${s.kind ?? 12}</${eTag('kind')}>
+              <${eTag('powerOfTenMultiplier')}>${s.powerOfTenMultiplier}</${eTag('powerOfTenMultiplier')}>
+              <${eTag('uom')}>${s.uom ?? 72}</${eTag('uom')}>
+            </${eTag('ReadingType')}>
+          </${aTag('content')}>
+        </${aTag('entry')}>`);
+    }
+
+    entries.push(`
+      <${aTag('entry')}>
+        <${aTag('id')}>urn:uuid:mr-${s.usagePointId ?? 'UP1'}-${s.meterReadingId}</${aTag('id')}>
+        ${
+          includeLinks
+            ? `<${aTag('link')} rel="self" href="${host}${upPath}/MeterReading/${s.meterReadingId}"/>
+               <${aTag('link')} rel="related" href="${host}/ReadingType/${s.readingTypeId}"/>`
+            : ''
+        }
+        <${aTag('content')}><${eTag('MeterReading')}${espiInlineAttr}/></${aTag('content')}>
+      </${aTag('entry')}>`);
+
+    const blocks = s.splitBlocks ?? 1;
+    const chunkSize = Math.max(1, Math.ceil(s.readings.length / blocks));
+    for (let b = 0; b < blocks; b += 1) {
+      const slice = s.readings.slice(b * chunkSize, (b + 1) * chunkSize);
+      if (!slice.length) continue;
+      const irXml = slice
+        .map((r) => {
+          const startTag =
+            r.start === undefined
+              ? ''
+              : r.start === null
+                ? `<${eTag('start')}></${eTag('start')}>`
+                : `<${eTag('start')}>${r.start}</${eTag('start')}>`;
+          const durTag = r.duration !== undefined ? `<${eTag('duration')}>${r.duration}</${eTag('duration')}>` : '';
+          const valTag =
+            r.value === undefined
+              ? ''
+              : r.value === null
+                ? `<${eTag('value')}></${eTag('value')}>`
+                : `<${eTag('value')}>${r.value}</${eTag('value')}>`;
+          const qualTag =
+            r.quality !== undefined
+              ? `<${eTag('ReadingQuality')}><${eTag('quality')}>${r.quality}</${eTag('quality')}></${eTag('ReadingQuality')}>`
+              : '';
+          return `<${eTag('IntervalReading')}>${qualTag}<${eTag('timePeriod')}>${durTag}${startTag}</${eTag('timePeriod')}>${valTag}</${eTag('IntervalReading')}>`;
+        })
+        .join('');
+
+      entries.push(`
+        <${aTag('entry')}>
+          <${aTag('id')}>urn:uuid:ib-${s.meterReadingId}-${b}</${aTag('id')}>
+          ${
+            includeLinks
+              ? `<${aTag('link')} rel="up" href="${host}${upPath}/MeterReading/${s.meterReadingId}/IntervalBlock"/>
+                 <${aTag('link')} rel="self" href="${host}${upPath}/MeterReading/${s.meterReadingId}/IntervalBlock/${b + 1}"/>`
+              : ''
+          }
+          <${aTag('content')}>
+            <${eTag('IntervalBlock')}${espiInlineAttr}>${irXml}</${eTag('IntervalBlock')}>
+          </${aTag('content')}>
+        </${aTag('entry')}>`);
+    }
+  }
+
+  const ordered = opts.reverseEntryOrder ? [...entries].reverse() : entries;
+  const atomNsAttr = ap ? `xmlns:${ap}="http://www.w3.org/2005/Atom"` : 'xmlns="http://www.w3.org/2005/Atom"';
+  const espiRootAttr = ep ? ` xmlns:${ep}="http://naesb.org/espi"` : '';
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<${aTag('feed')} ${atomNsAttr}${espiRootAttr}>
+  <${aTag('title')}>Synthetic Green Button Test Feed</${aTag('title')}>
+  ${ordered.join('\n')}
+</${aTag('feed')}>`;
+}
+
+function makeSeries(
+  startUtcSeconds: number,
+  count: number,
+  stepSeconds: number,
+  valueFn: (index: number) => number
+): SyntheticReading[] {
+  return Array.from({ length: count }, (_, i) => ({
+    start: startUtcSeconds + i * stepSeconds,
+    duration: stepSeconds,
+    value: valueFn(i)
+  }));
+}
+
+function endToEndXml(xml: string) {
+  const preview = parseGreenButtonXml(xml);
+  const mapping = resolveKnownXmlMapping(preview);
+  assert.ok(mapping, 'Expected auto-mapping for Green Button preview');
+  return { preview, mapped: mapRecords(preview, mapping!) };
+}
+
+describe('Green Button end-to-end XML interoperability suite', () => {
+  const start2024 = Date.UTC(2024, 0, 1, 5, 0, 0) / 1000;
+
+  it('Scenario 1: parses standard consumption-only XML across espi:, custom ns0:, and inline default namespaces', () => {
+    // Peak = 4,800,000 * 10^-3 Wh = 4,800 Wh = 4.8 kWh/h -> 4800 W / 240 V = 20.0 A
+    const readings = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 100 ? 4_800_000 : 1_200_000));
+    const stream: SyntheticStreamSpec = {
+      meterReadingId: 'MR1',
+      readingTypeId: 'RT1',
+      flowDirection: 1,
+      accumulationBehaviour: 4,
+      intervalLength: 3600,
+      powerOfTenMultiplier: -3,
+      readings
+    };
+
+    for (const prefix of ['espi', 'ns0', '']) {
+      const xml = buildGreenButtonXml({ espiPrefix: prefix, streams: [stream] });
+      const { mapped } = endToEndXml(xml);
+      assert.strictEqual(mapped.cadenceMinutes, 60);
+      assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+      assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6, `prefix=${prefix}: got ${mapped.maxAmps}`);
+    }
+  });
+
+  it('Scenario 2 & 3: selects forward import stream over reverse solar export, net, and cumulative registers', () => {
+    // Forward delivered: peak 2.4 kWh per 15 min -> 9.6 kW -> 40.0 A
+    const forward = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) => (i === 500 ? 2_400_000 : 300_000));
+    // Solar export (flowDirection 19): higher export 3.6 kWh / 15 min (60 A) must not replace import
+    const reverse = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) => (i === 600 ? 3_600_000 : 0));
+    // Net stream (flowDirection 4): signed negative during solar export
+    const net = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) => (i === 600 ? -3_600_000 : 300_000));
+    // Cumulative daily register (accumulationBehaviour 1): huge odometer value
+    const register = makeSeries(start2024, 365, 86400, (i) => 50_000_000_000 + i * 25_000_000);
+
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-REG',
+          readingTypeId: 'RT-REG',
+          flowDirection: 1,
+          accumulationBehaviour: 1,
+          intervalLength: 86400,
+          powerOfTenMultiplier: -3,
+          readings: register
+        },
+        {
+          meterReadingId: 'MR-EXP',
+          readingTypeId: 'RT-EXP',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -3,
+          readings: reverse
+        },
+        {
+          meterReadingId: 'MR-NET',
+          readingTypeId: 'RT-NET',
+          flowDirection: 4,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -3,
+          readings: net
+        },
+        {
+          meterReadingId: 'MR-FWD',
+          readingTypeId: 'RT-FWD',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -3,
+          readings: forward,
+          splitBlocks: 12
+        }
+      ]
+    });
+
+    const { mapped } = endToEndXml(xml);
+    assert.strictEqual(mapped.cadenceMinutes, 15);
+    assert.strictEqual(mapped.data.length, QUARTERS_PER_YEAR);
+    assert.ok(Math.abs(mapped.maxAmps - 40) < 1e-6);
+  });
+
+  it('Scenario 4: preserves explicit zero consumption intervals (e.g. battery discharge) distinct from missing values', () => {
+    // Alternating explicit 0 kWh (battery covering home load) and 1.2 kWh (5 A @ 240V hourly), with 1 peak of 6.0 kWh (25 A)
+    const readings = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) =>
+      i === 400 ? 6_000 : i % 2 === 0 ? 0 : 1_200
+    );
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-BAT',
+          readingTypeId: 'RT-BAT',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings
+        }
+      ]
+    });
+
+    const { mapped } = endToEndXml(xml);
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+    assert.strictEqual(mapped.data.filter((d) => d.value === 0).length, HOURS_PER_YEAR / 2 - 1);
+    assert.ok(Math.abs(mapped.maxAmps - 25) < 1e-6);
+  });
+
+  it('Scenario 5: keeps separate UsagePoint/MeterReading streams distinct rather than merging meters', () => {
+    // Meter 1 (hourly, 25 A peak) and Meter 2 (15-min, 15 A peak) on separate UsagePoints
+    const meter1 = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 10 ? 6_000 : 1_000));
+    const meter2 = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) => (i === 10 ? 900 : 200));
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-A',
+          meterReadingId: '1',
+          readingTypeId: 'RT-60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: meter1
+        },
+        {
+          usagePointId: 'UP-B',
+          meterReadingId: '1',
+          readingTypeId: 'RT-15',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          readings: meter2
+        }
+      ]
+    });
+
+    const { mapped } = endToEndXml(xml);
+    // Selects finest stream (15-min, UP-B) cleanly without merging Meter 1's 25 A spike into Meter 2
+    assert.strictEqual(mapped.cadenceMinutes, 15);
+    assert.ok(Math.abs(mapped.maxAmps - 15) < 1e-6);
+  });
+
+  it('Scenario 6: supports 30-minute intervals and rejects >60-minute daily-only streams', () => {
+    const halfHourly = makeSeries(start2024, 365 * 48, 1800, (i) => (i === 20 ? 3_600 : 500));
+    const xml30 = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-30',
+          readingTypeId: 'RT-30',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 1800,
+          powerOfTenMultiplier: 0,
+          readings: halfHourly
+        }
+      ]
+    });
+    const { mapped } = endToEndXml(xml30);
+    // 3.6 kWh in 30 min = 7.2 kW -> 30 A @ 240V
+    assert.strictEqual(mapped.cadenceMinutes, 30);
+    assert.ok(Math.abs(mapped.maxAmps - 30) < 1e-6);
+
+    const daily = makeSeries(start2024, 366, 86400, () => 25_000);
+    const xmlDaily = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-DAY',
+          readingTypeId: 'RT-DAY',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 86400,
+          powerOfTenMultiplier: 0,
+          readings: daily
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(xmlDaily), /Data timestep is larger than 1 hour/);
+  });
+
+  it('Scenario 7 & Invariant 1: equivalent physical Wh across powerOfTenMultiplier 0, -3, and 3 yields identical amps', () => {
+    // Physical energy = 12,000 Wh (12 kWh) hourly peak -> 50.0 A @ 240 V
+    // Base = 2,000 Wh (2 kWh)
+    const configs = [
+      { mult: 0, base: 2_000, peak: 12_000 },
+      { mult: -3, base: 2_000_000, peak: 12_000_000 },
+      { mult: 3, base: 2, peak: 12 }
+    ];
+
+    const outputs = configs.map(({ mult, base, peak }) => {
+      const xml = buildGreenButtonXml({
+        streams: [
+          {
+            meterReadingId: `MR-${mult}`,
+            readingTypeId: `RT-${mult}`,
+            flowDirection: 1,
+            accumulationBehaviour: 4,
+            intervalLength: 3600,
+            powerOfTenMultiplier: mult,
+            readings: makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 123 ? peak : base))
+          }
+        ]
+      });
+      return endToEndXml(xml).mapped;
+    });
+
+    outputs.forEach((res) => {
+      assert.strictEqual(res.data.length, HOURS_PER_YEAR);
+      assert.ok(Math.abs(res.maxAmps - 50) < 1e-6);
+    });
+    assert.ok(Math.abs(outputs[0].maxAmps - outputs[1].maxAmps) < 1e-9);
+    assert.ok(Math.abs(outputs[0].maxAmps - outputs[2].maxAmps) < 1e-9);
+  });
+
+  it('Scenario 8 & Invariant 6: missing <value> or <start> is never coerced to 0 kWh or epoch 0 (Category A regression)', () => {
+    const readings = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 2_400);
+    // Inject one reading with missing <value>, one with empty <value></value>, and one with missing <start>
+    readings[50] = { start: start2024 + 50 * 3600, duration: 3600 }; // missing <value>
+    readings[51] = { start: start2024 + 51 * 3600, duration: 3600, value: null }; // empty <value>
+    readings.push({ duration: 3600, value: 99_999 }); // missing <start>
+
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-MISS',
+          readingTypeId: 'RT-MISS',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings
+        }
+      ]
+    });
+
+    const { mapped } = endToEndXml(xml);
+    // 2 invalid-value rows and 1 missing-start row must be discarded, NEVER turned into 0 kWh or 1970-01-01
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR - 2);
+    assert.strictEqual(mapped.data.filter((d) => d.value === 0).length, 0);
+    assert.strictEqual(mapped.coverageStart.toISOString(), new Date(start2024 * 1000).toISOString());
+  });
+
+  it('Scenario 9: falls back safely on simple legacy XML without Atom links', () => {
+    const readings = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 5 ? 4_800 : 1_200));
+    const xml = buildGreenButtonXml({
+      includeLinks: false,
+      streams: [
+        {
+          meterReadingId: 'MR-SIMPLE',
+          readingTypeId: 'RT-SIMPLE',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings
+        }
+      ]
+    });
+    const { mapped } = endToEndXml(xml);
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6);
+  });
+
+  it('Scenario 11 & Invariant 2/3: Atom entry reordering and adding irrelevant streams do not alter output', () => {
+    const forward = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 77 ? 7_200_000 : 1_000_000));
+    const baseStream: SyntheticStreamSpec = {
+      meterReadingId: 'MR-CORE',
+      readingTypeId: 'RT-CORE',
+      flowDirection: 1,
+      accumulationBehaviour: 4,
+      intervalLength: 3600,
+      powerOfTenMultiplier: -3,
+      readings: forward,
+      splitBlocks: 6
+    };
+
+    const xmlForward = buildGreenButtonXml({ streams: [baseStream] });
+    const xmlReversed = buildGreenButtonXml({ reverseEntryOrder: true, streams: [baseStream] });
+    const xmlWithNoise = buildGreenButtonXml({
+      reverseEntryOrder: true,
+      streams: [
+        baseStream,
+        {
+          meterReadingId: 'MR-NOISE-EXP',
+          readingTypeId: 'RT-NOISE-EXP',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 99_999)
+        },
+        {
+          meterReadingId: 'MR-NOISE-CUM',
+          readingTypeId: 'RT-NOISE-CUM',
+          flowDirection: 1,
+          accumulationBehaviour: 1,
+          intervalLength: 86400,
+          powerOfTenMultiplier: 0,
+          readings: makeSeries(start2024, 365, 86400, () => 99_999_999)
+        }
+      ]
+    });
+
+    const p1 = parseGreenButtonXml(xmlForward);
+    const p2 = parseGreenButtonXml(xmlReversed);
+    const p3 = parseGreenButtonXml(xmlWithNoise);
+    assert.deepStrictEqual(p2.rows, p1.rows);
+    assert.deepStrictEqual(p3.rows, p1.rows);
+  });
+
+  it('Scenario 12: rejects datasets covering less than one year', () => {
+    const halfYear = makeSeries(start2024, Math.floor(HOURS_PER_YEAR / 2), 3600, () => 1_000);
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-SHORT',
+          readingTypeId: 'RT-SHORT',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: halfYear
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(xml), /At least one year of data is required/);
+  });
+
+  it('Scenario 13 & Invariant 4/5: handles DST transitions, Newfoundland half-hour offset, and equivalent timezone timestamps', () => {
+    // Newfoundland Standard Time (UTC-3:30 = -12600s); local hour boundaries occur at :30 UTC
+    const nlStart = Date.UTC(2024, 0, 1, 3, 30, 0) / 1000;
+    const readings = makeSeries(nlStart, HOURS_PER_YEAR, 3600, (i) => (i === 1600 ? 9_600 : 1_200));
+    const xml = buildGreenButtonXml({
+      tzOffset: -12600,
+      streams: [
+        {
+          meterReadingId: 'MR-NL',
+          readingTypeId: 'RT-NL',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings
+        }
+      ]
+    });
+    const { mapped } = endToEndXml(xml);
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+    assert.strictEqual(mapped.coverageStart.toISOString(), '2024-01-01T03:30:00.000Z');
+    assert.ok(Math.abs(mapped.maxAmps - 40) < 1e-6);
+
+    // Equivalent timestamp representations (Z vs +00:00 vs -05:00 vs -03:30) refer to identical UTC instants
+    const variants = [
+      '2024-03-10T07:00:00.000Z',
+      '2024-03-10T07:00:00+00:00',
+      '2024-03-10T02:00:00-05:00',
+      '2024-03-10T03:30:00-03:30'
+    ];
+    const epochs = variants.map((v) => new Date(v).getTime());
+    assert.ok(epochs.every((e) => e === epochs[0]));
+  });
+
+  it('Scenario 14 & 15: rejects malformed XML and DOCTYPE/ENTITY expansion payloads safely', () => {
+    assert.throws(() => parseXml('<feed><entry></feed>'), /invalid XML/i);
+    assert.throws(() => parseXml('not xml at all'), /invalid XML/i);
+
+    const xxePayload = `<?xml version="1.0"?>
+<!DOCTYPE feed [
+  <!ENTITY lol "lol">
+  <!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">
+]>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>&lol2;</title></feed>`;
+    assert.throws(() => parseXml(xxePayload), /DOCTYPE or entity declarations/);
+    assert.throws(() => parseGreenButtonXml(xxePayload), /DOCTYPE or entity declarations/);
+  });
+
+  it('Scenario 16: handles large (>70,000 rows) multi-year 15-min datasets without stack overflow in Math.max', () => {
+    // 2 years of 15-min rows (70,080 readings) — exceeds Safari ~65k spread argument limit
+    const rows = Array.from({ length: 70_080 }, (_, i) => ({
+      timestamp: new Date(Date.UTC(2023, 0, 1, 0, i * 15)).toISOString(),
+      kwh: i === 60_000 ? '3.0' : '0.5'
+    }));
+
+    const mapped = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+    const stats = computeDemandStats(mapped.data);
+    assert.ok(stats);
+    assert.strictEqual(mapped.cadenceMinutes, 15);
+    // 3.0 kWh / 0.25 h * 1000 / 240 = 50 A
+    assert.ok(Math.abs(mapped.maxAmps - 50) < 1e-6);
+    assert.ok(Math.abs(stats!.maxAmps - 50) < 1e-6);
+  });
+});

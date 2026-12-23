@@ -42,7 +42,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'spark-logo.svg', 'sample-15min.csv'],
+      includeAssets: ['icon.svg', 'apple-touch-icon.png', 'spark-logo.svg'],
       workbox: {
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024
       },

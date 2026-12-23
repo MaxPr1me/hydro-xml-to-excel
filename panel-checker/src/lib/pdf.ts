@@ -34,7 +34,23 @@ function concatBytes(...arrays: Uint8Array[]): Uint8Array {
 }
 
 const winAnsiSpecials: Record<string, number> = {
-  '€': 0x80, '‚': 0x82, '„': 0x84, '…': 0x85, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97
+  '€': 0x80,
+  '‚': 0x82,
+  '„': 0x84,
+  '…': 0x85,
+  'ˆ': 0x88,
+  'Œ': 0x8c,
+  '‘': 0x91,
+  '’': 0x92,
+  '“': 0x93,
+  '”': 0x94,
+  '•': 0x95,
+  '–': 0x96,
+  '—': 0x97,
+  '˜': 0x98,
+  '™': 0x99,
+  'œ': 0x9c,
+  'Ÿ': 0x9f
 };
 
 // Text strings are emitted as WinAnsiEncoding octal escapes so accented (FR-CA) characters render with the base Helvetica font.
@@ -96,8 +112,11 @@ function layoutPages(
 
   sections.forEach((section, index) => {
     const imageName = imageNames[index];
+    const hasValidImage = Boolean(
+      section.image && imageName && section.image.width > 0 && section.image.height > 0
+    );
     let block: { width: number; height: number } | null = null;
-    if (section.image && imageName) {
+    if (hasValidImage && section.image) {
       // Full content width with the original aspect ratio; only images taller than a page are scaled down.
       let width = CONTENT_WIDTH;
       let height = Math.round((CONTENT_WIDTH * section.image.height) / section.image.width);
@@ -105,7 +124,7 @@ function layoutPages(
         width = Math.round((MAX_BLOCK_HEIGHT * section.image.width) / section.image.height);
         height = MAX_BLOCK_HEIGHT;
       }
-      block = { width, height };
+      block = { width: Math.max(1, width), height: Math.max(1, height) };
     } else if (section.placeholder) {
       block = { width: CONTENT_WIDTH, height: PLACEHOLDER_HEIGHT };
     }
@@ -121,7 +140,7 @@ function layoutPages(
     drawText(13, MARGIN_X, cursorY, section.title);
     cursorY -= SECTION_TITLE_HEIGHT;
 
-    if (block && section.image && imageName) {
+    if (block && hasValidImage && imageName) {
       const imageY = cursorY - block.height;
       lines.push('q', `${block.width} 0 0 ${block.height} ${MARGIN_X} ${imageY} cm`, `/${imageName} Do`, 'Q');
       cursorY = imageY - BLOCK_GAP;
@@ -162,8 +181,10 @@ export function buildSummaryPdf(options: SummaryPdfOptions): Blob {
   const fontId = 3;
 
   let nextId = 4;
-  const imageIds = options.sections.map((section) => (section.image ? nextId++ : null));
-  const imageNames = options.sections.map((section, index) => (section.image ? `Im${index + 1}` : null));
+  const isValidImage = (section: SummarySection) =>
+    Boolean(section.image && section.image.width > 0 && section.image.height > 0);
+  const imageIds = options.sections.map((section) => (isValidImage(section) ? nextId++ : null));
+  const imageNames = options.sections.map((section, index) => (isValidImage(section) ? `Im${index + 1}` : null));
   const pageContents = layoutPages(options.documentTitle, options.sections, imageNames, options.disclaimer);
   const pageObjects = pageContents.map(() => ({ contentId: nextId++, pageId: nextId++ }));
 

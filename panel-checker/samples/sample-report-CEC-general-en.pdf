@@ -1,0 +1,2901 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R 12 0 R 14 0 R 16 0 R 18 0 R 20 0 R 22 0 R 24 0 R 26 0 R 28 0 R 30 0 R 32 0 R 34 0 R 36 0 R 38 0 R 40 0 R] /NeedAppearances true /DR << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /DA (/Helv 8.5 Tf 0.09 0.13 0.19 rg) >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 7 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R /Annots [10 0 R 12 0 R 14 0 R 16 0 R 18 0 R 20 0 R 22 0 R 24 0 R 26 0 R 28 0 R 30 0 R 32 0 R 34 0 R 36 0 R 38 0 R] >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 9 0 R /Annots [40 0 R] >>
+endobj
+8 0 obj
+<< /Length 11593 >>
+stream
+q
+1 0.79 0.2 rg
+36 765.5 540 2.5 re
+f
+Q
+q
+0.06 0.16 0.26 rg
+36 764 540 1.5 re
+f
+Q
+q
+0.06 0.16 0.26 RG
+1.4 w
+1 j
+1 J
+36.8 741.5 m
+44.8 741.5 l
+48 744.64 l
+51.2 738.36 l
+55.2 750.93 l
+60 738.36 l
+65.6 746.21 l
+71.2 739.93 l
+79.2 739.93 l
+S
+Q
+q
+1 0.79 0.2 rg
+56.8 756.27 m
+57.28 753.29 l
+58.88 753.29 l
+57.6 751.4 l
+58.08 748.41 l
+56.8 750.14 l
+55.52 748.41 l
+56 751.4 l
+54.72 753.29 l
+56.32 753.29 l
+h f
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 12.2 Tf
+88 746 Td
+(LEEP SPARK \227 Electrical Service Load Calculation) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 8 Tf
+88 733 Td
+(Residential Existing Service Evaluation Using Historical Metered Demand) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+0.76 0.81 0.86 RG
+0.6 w
+434 720 142 40 re
+B
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.8 Tf
+440 750 Td
+(Report Date) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.8 Tf
+440 733 Td
+(Jurisdiction) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.8 Tf
+440 723.5 Td
+(General CEC \(Canada\)) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 712 m 576 712 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 701 Td
+(1. PROJECT, SITE & PERMIT INFORMATION) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+485.5 701 Td
+(Fillable administrative fields) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 689.5 Td
+(Project / Site Address) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 652 Td
+(Description of Proposed Work) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+311 689.5 Td
+(Permit Ref. \(if applicable\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+447.5 689.5 Td
+(Site Owner / Contact) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+311 652 Td
+(Electrical Utility / LDC) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+467 652 Td
+(If Other \(specify\)) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 618 m 576 618 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 607 Td
+(2. JURISDICTION, METHODOLOGY & REGULATORY REFERENCES) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+408.6 607 Td
+(Jurisdiction locked \267 Compatible wording selectable) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.1 Tf
+36 594.5 Td
+(Authority Having Jurisdiction \(AHJ\):) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.1 Tf
+164 594.5 Td
+(Local Electrical Safety Authority Having Jurisdiction \(AHJ\)) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.1 Tf
+36 582.5 Td
+(Applicable Code / Status:) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7 Tf
+164 582.5 Td
+(Canadian Electrical Code, Part I \(CSA C22.1\) [General CEC fallback \227 verify with AHJ]) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 570.7 Td
+(Applicable Regulatory Reference / Wording \(compatible with calculation performed\):) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 6.4 Tf
+36 543.7 Td
+(Jurisdiction and calculation parameters are locked. To change jurisdiction or assumptions, recalculate and re-export in LEEP SPARK.) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 537.2 m 576 537.2 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 526.2 Td
+(3. EXISTING ELECTRICAL SERVICE, HISTORICAL DEMAND & EVALUATED CAPACITY) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+483.52 526.2 Td
+(Locked calculation summary) Tj
+ET
+Q
+q
+1 1 1 rg
+0.76 0.81 0.86 RG
+0.65 w
+36 453.2 540 68 re
+B
+Q
+q
+0.93 0.95 0.97 rg
+0.76 0.81 0.86 RG
+0.5 w
+36 507.2 540 14 re
+B
+Q
+q
+0.76 0.81 0.86 RG
+0.5 w
+216 521.2 m 216 453.2 l S
+Q
+q
+0.76 0.81 0.86 RG
+0.5 w
+396 521.2 m 396 453.2 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.3 Tf
+42 511.4 Td
+(Existing Electrical Service) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.3 Tf
+222 511.4 Td
+(Historical Demand & Factors) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.3 Tf
+402 511.4 Td
+(Evaluated Capacity & Margin) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+42 497.7 Td
+(Service Rating) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+191.02 497.7 Td
+(200 A) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+42 487.1 Td
+(Main Breaker Rating) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+191.02 487.1 Td
+(200 A) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+42 476.5 Td
+(Limiting Service / Breaker) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+189.98 476.5 Td
+(200 A) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+42 465.9 Td
+(System Voltage) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+171.22 465.9 Td
+(240 V \(1-ph\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+42 455.3 Td
+(Breaker Loading) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+164.58 455.3 Td
+(100% \(default\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+222 497.7 Td
+(Data Mode) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+328.05 497.7 Td
+(12-Mo Interval Data) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+222 487.1 Td
+(Max Observed Demand) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+333.61 487.1 Td
+(52.0 A \(12.48 kW\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+222 476.5 Td
+(Historical Adjustment) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+344.58 476.5 Td
+(125% \(default\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+222 465.9 Td
+(Adjusted Existing Demand) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+330.51 465.9 Td
+(65.0 A \(15.60 kW\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+222 455.3 Td
+(Recording Interval \(Cadence\)) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+367.94 455.3 Td
+(60 min) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+402 497.7 Td
+(Evaluated Service Capacity) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+504.64 497.7 Td
+(200.0 A \(48.00 kW\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+402 487.1 Td
+(Total Augmented Demand) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+506.28 487.1 Td
+(139.0 A \(33.36 kW\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+402 476.5 Td
+(Calculated Margin) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+545.25 476.5 Td
+(+61.0 A) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+402 465.9 Td
+(Capacity Utilization) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+549.94 465.9 Td
+(69.5%) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 445.2 m 576 445.2 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 434.2 Td
+(4. AUGMENTED LOAD CALCULATION SCHEDULE) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+497.22 434.2 Td
+(Locked calculation table) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+36 413.2 540 16 re
+f
+Q
+q
+1 1 1 rg
+BT
+/F2 7.4 Tf
+41 418.2 Td
+(Service Load Contribution) Tj
+ET
+Q
+q
+1 1 1 rg
+BT
+/F2 7.4 Tf
+253.77 418.2 Td
+(Demand Factor) Tj
+ET
+Q
+q
+1 1 1 rg
+BT
+/F2 7.4 Tf
+331.21 418.2 Td
+(Load \(kW\)) Tj
+ET
+Q
+q
+1 1 1 rg
+BT
+/F2 7.4 Tf
+396.73 418.2 Td
+(Load \(A\)) Tj
+ET
+Q
+q
+1 1 1 rg
+BT
+/F2 7.4 Tf
+436 418.2 Td
+(Basis / Code Notes) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+36 398.7 m 576 398.7 l S
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.6 Tf
+41 403 Td
+(Historical Peak Demand \(12-Month Max\)) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+290.58 403 Td
+(125%) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.6 Tf
+349.67 403 Td
+(15.60) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.6 Tf
+412.4 403 Td
+(65.0) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.1 Tf
+436 403 Td
+(Observed max 52.0 A \327 125%) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+36 384.2 540 14.5 re
+f
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+36 384.2 m 576 384.2 l S
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+41 388.5 Td
+(Central Air-Source Heat Pump \(MCA\)) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+290.58 388.5 Td
+(100%) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+354.85 388.5 Td
+(8.16) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+413.21 388.5 Td
+(34.0) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.1 Tf
+436 388.5 Td
+(Nameplate MCA) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+36 369.7 m 576 369.7 l S
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+41 374 Td
+(EV Supply Equipment \(40 A\)) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+290.58 374 Td
+(100%) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+353.21 374 Td
+(9.60) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.6 Tf
+413.21 374 Td
+(40.0) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.1 Tf
+436 374 Td
+(CEC 86-300) Tj
+ET
+Q
+q
+0.93 0.95 0.97 rg
+36 352.7 540 17 re
+f
+Q
+q
+0.06 0.16 0.26 RG
+0.9 w
+36 369.7 m 576 369.7 l S
+Q
+q
+0.06 0.16 0.26 RG
+0.9 w
+36 352.7 m 576 352.7 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.9 Tf
+41 358.1 Td
+(Total Augmented Service Demand) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.9 Tf
+301.36 358.1 Td
+(\227) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.9 Tf
+347.15 358.1 Td
+(33.36) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.9 Tf
+408.95 358.1 Td
+(139.0) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+436 358.1 Td
+(vs. 200.0 A evaluated) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 344.7 m 576 344.7 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 333.7 Td
+(5. CALCULATION CONCLUSION & REQUIRED VERIFICATIONS) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+516.68 333.7 Td
+(Locked evaluation) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+0.76 0.81 0.86 RG
+0.6 w
+36 289.7 540 39 re
+B
+Q
+q
+0.06 0.16 0.26 rg
+36 289.7 3.5 39 re
+f
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.1 Tf
+46 317.2 Td
+(WITHIN EVALUATED CAPACITY \227 Subject to field & AHJ verification) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.3 Tf
+46 306.7 Td
+(Calculated augmented demand \(139.0 A\) is within evaluated service capacity \(200.0 A\), leaving 61.0 A calculated margin \(69.5% utilization\). This sheet alone) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.3 Tf
+46 297.2 Td
+(does not declare regulatory compliance or eliminate service upgrade requirements; verify conductors, equipment ratings, and AHJ acceptance.) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+36 277.7 Td
+(Required Verifications Before Permit Approval / Installation:) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7 Tf
+38 267.2 Td
+(\225) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 6.9 Tf
+46 267.2 Td
+(Verify adopted CEC edition, provincial/municipal amendments, and Rule 8-106 8\) acceptance with the local AHJ.) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7 Tf
+38 257.1 Td
+(\225) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 6.9 Tf
+46 257.1 Td
+(Confirm existing service conductor ampacity, main overcurrent rating, and Rule 8-104 5\)/6\) continuous-duty limits on site.) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7 Tf
+38 247 Td
+(\225) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 6.9 Tf
+46 247 Td
+(Confirm demand factors for each proposed load and any utility notification or permit requirements.) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 237.4 m 576 237.4 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 226.4 Td
+(6. ADMINISTRATIVE NOTES & PREPARER SIGN-OFF) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+516.64 226.4 Td
+(Fillable form fields) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 214.4 Td
+(Administrative / Permit Notes) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 177.4 Td
+(Preparer Name) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+310 177.4 Td
+(Organization / Company) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 147.4 Td
+(Role / Qualification) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+357 147.4 Td
+(If Other \(specify\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 117.4 Td
+(Date) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+148 117.4 Td
+(Signature \(type or sign after printing\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 6.4 Tf
+36 87.4 Td
+(Preparer qualification and sign-off requirements vary by jurisdiction and permit type. Confirm acceptable signatory qualifications with the Authority Having Jurisdiction \(AHJ\).) Tj
+ET
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+498 744 73 14 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 661 265 26 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 624.5 265 25 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+311 670 128.5 17 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+447.5 670 128.5 17 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+311 632.5 148 17 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+467 632.5 109 17 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 551.7 540 16.5 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 189.9 540 22 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 158.9 266 16 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+310 158.9 266 16 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 128.9 313 16 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+357 128.9 219 16 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 96.9 104 18 re
+S
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+148 96.9 428 18 re
+S
+Q
+q
+0.76 0.81 0.86 RG
+0.6 w
+36 34 m 576 34 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.8 Tf
+36 23 Td
+(LEEP SPARK Tool \267 CanmetENERGY-Ottawa \(NRCan\) \267 Local client-side calculation) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 6.8 Tf
+310.02 23 Td
+(Calculation worksheet \227 confirm with AHJ) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+538.61 23 Td
+(Page 1 of 2) Tj
+ET
+Q
+endstream
+endobj
+9 0 obj
+<< /Length 17676 >>
+stream
+q
+1 0.79 0.2 rg
+36 765.8 540 2.2 re
+f
+Q
+q
+0.06 0.16 0.26 rg
+36 764.6 540 1.2 re
+f
+Q
+q
+0.06 0.16 0.26 RG
+1.4 w
+1 j
+1 J
+36.62 746.5 m
+42.8 746.5 l
+45.27 749.07 l
+47.75 743.93 l
+50.84 754.21 l
+54.55 743.93 l
+58.87 750.36 l
+63.2 745.21 l
+69.38 745.21 l
+S
+Q
+q
+1 0.79 0.2 rg
+52.07 758.59 m
+52.44 756.14 l
+53.68 756.14 l
+52.69 754.6 l
+53.06 752.16 l
+52.07 753.57 l
+51.08 752.16 l
+51.45 754.6 l
+50.47 756.14 l
+51.7 756.14 l
+h f
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 10.2 Tf
+76 750 Td
+(LEEP SPARK \227 Electrical Service Load Calculation) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.6 Tf
+76 739 Td
+(Historical Demand Evidence & Metering Summary) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.7 Tf
+444.25 750 Td
+(Jurisdiction: General CEC \(Canada\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.5 Tf
+495.45 739 Td
+(Report Date: 2026-03-15) Tj
+ET
+Q
+q
+0.76 0.81 0.86 RG
+0.6 w
+36 733 m 576 733 l S
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 726 m 576 726 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 715 Td
+(7. HISTORICAL METERING DATA SUMMARY) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+426.2 715 Td
+(Source note editable \267 Evidence values locked) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 7 Tf
+36 703.5 Td
+(Historical Data Source Description \(administrative note\):) Tj
+ET
+Q
+q
+1 1 1 rg
+0.76 0.81 0.86 RG
+0.65 w
+36 590 540 88 re
+B
+Q
+q
+0.76 0.81 0.86 RG
+0.55 w
+306 678 m 306 590 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+42 669.5 Td
+(Actual Date Range) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+42 660 Td
+(2025-01-01 to 2025-12-31 \(365 days\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+312 669.5 Td
+(Data Coverage & Completeness) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+312 660 Td
+(8,760 intervals \(100.00%\)) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+36.5 634 539 22 re
+f
+Q
+q
+0.87 0.9 0.93 RG
+0.5 w
+36 656 m 576 656 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+42 647.5 Td
+(Recording Interval \(Cadence\)) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+42 638 Td
+(60 min) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+312 647.5 Td
+(Original Units & Nominal Voltage) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+312 638 Td
+(kWh @ 240 V) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.5 w
+36 634 m 576 634 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+42 625.5 Td
+(Maximum Observed Demand) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+42 616 Td
+(52.00 A \267 12.48 kW \267 12.480 kWh) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+312 625.5 Td
+(Peak Event Date & Time) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+312 616 Td
+(2025-01-11 22:00 UTC) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+36.5 590 539 22 re
+f
+Q
+q
+0.87 0.9 0.93 RG
+0.5 w
+36 612 m 576 612 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+42 603.5 Td
+(95th Percentile Demand) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+42 594 Td
+(22.6 A) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F2 6.7 Tf
+312 603.5 Td
+(Adjusted Demand Carried to Page 1) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F2 7.7 Tf
+312 594 Td
+(65.0 A \(125%\)) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 580 m 576 580 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 569 Td
+(8. DATA-QUALITY LIMITATIONS & NOTICES) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+499.13 569 Td
+(Locked automated audit) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+0.76 0.81 0.86 RG
+0.6 w
+36 530.6 540 33.4 re
+B
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+42 553 Td
+(\225) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+50 553 Td
+(Hourly \(60-minute\) data: hourly averages can smooth short-duration peaks; historical adjustment factors \(e.g., 125%\) are used where applicable to account for) Tj
+ET
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+50 543.8 Td
+(intra-hour diversity.) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+1 w
+36 520.6 m 576 520.6 l S
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 8.2 Tf
+36 509.6 Td
+(9. HISTORICAL DEMAND PROFILE \(PRINT-OPTIMIZED VECTOR CHART\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 7 Tf
+495.28 509.6 Td
+(Locked evidence graphic) Tj
+ET
+Q
+q
+1 1 1 rg
+0.76 0.81 0.86 RG
+0.7 w
+36 104 540 400.6 re
+B
+Q
+q
+0.12 0.42 0.77 RG
+1.4 w
+48 494.1 m 62 494.1 l S
+Q
+q
+0.09 0.13 0.19 rg
+BT
+/F1 7.2 Tf
+66 491.6 Td
+(Observed demand \(A\)) Tj
+ET
+Q
+q
+1 0.79 0.2 rg
+0.06 0.16 0.26 RG
+1.1 w
+158.12 494.1 m
+158.12 495.87 156.69 497.3 154.92 497.3 c
+153.15 497.3 151.72 495.87 151.72 494.1 c
+151.72 492.33 153.15 490.9 154.92 490.9 c
+156.69 490.9 158.12 492.33 158.12 494.1 c
+B
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+161.92 491.6 Td
+(Peak event) Tj
+ET
+Q
+q
+0.35 0.42 0.5 RG
+0.9 w
+[3 2] 0 d
+214.95 494.1 m 228.95 494.1 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7.2 Tf
+232.95 491.6 Td
+(Adjusted existing \(65.0 A\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+71.11 129.5 Td
+(0) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+80 216.65 m 562 216.65 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+67.22 214.15 Td
+(20) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+80 301.3 m 562 301.3 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+67.22 298.8 Td
+(40) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+80 385.95 m 562 385.95 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+67.22 383.45 Td
+(60) Tj
+ET
+Q
+q
+0.87 0.9 0.93 RG
+0.45 w
+80 470.6 m 562 470.6 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 7 Tf
+67.22 468.1 Td
+(80) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7 Tf
+44 478.6 Td
+(Demand \(A\)) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+80 132 m 80 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+80 119 Td
+(Jan 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+160.33 132 m 160.33 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+145.93 119 Td
+(Mar 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+240.67 132 m 240.67 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+225.3 119 Td
+(May 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+321 132 m 321 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+307.11 119 Td
+(Jul 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+401.33 132 m 401.33 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+386.48 119 Td
+(Sep 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+481.67 132 m 481.67 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+466.82 119 Td
+(Nov 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.6 w
+562 132 m 562 128.5 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.9 Tf
+532.3 119 Td
+(Dec 2025) Tj
+ET
+Q
+q
+0.06 0.16 0.26 RG
+0.8 w
+80 470.6 m 80 132 l S
+Q
+q
+0.06 0.16 0.26 RG
+0.8 w
+80 132 m 562 132 l S
+Q
+q
+0.35 0.42 0.5 RG
+0.75 w
+[3 2] 0 d
+80 407.11 m 562 407.11 l S
+Q
+q
+0.12 0.42 0.77 RG
+0.65 w
+1 j
+80.77 264.12 m
+81.32 156.28 l
+82.09 260.93 l
+82.64 156.37 l
+83.41 252.73 l
+84.02 155.98 l
+84.68 241.5 l
+85.34 155.26 l
+86.66 154.54 l
+87.21 244.99 l
+87.98 153.97 l
+88.53 250.74 l
+89.3 153.67 l
+89.85 252.87 l
+90.62 153.69 l
+91.17 250.99 l
+92.49 245.43 l
+93.26 154.59 l
+94.42 352.09 l
+94.58 155.31 l
+95.3 245.43 l
+95.9 156 l
+97.17 156.23 l
+97.94 264.23 l
+98.49 156.14 l
+99.26 266.33 l
+99.81 156.14 l
+100.58 262.64 l
+101.9 253.91 l
+102.51 155.84 l
+103.17 242.38 l
+103.83 155.12 l
+104.38 238.11 l
+105.15 154.41 l
+106.47 153.87 l
+107.02 251.73 l
+107.79 153.6 l
+108.34 253.54 l
+109.11 153.64 l
+109.66 251.29 l
+110.43 154.01 l
+110.98 245.43 l
+111.75 154.61 l
+112.36 237.41 l
+113.79 245.8 l
+114.39 156.04 l
+115.11 256.82 l
+115.66 156.27 l
+116.43 263.86 l
+116.98 156.18 l
+117.75 265.52 l
+118.3 156.2 l
+119.62 156.32 l
+120.39 252.47 l
+121 155.9 l
+121.66 240.97 l
+122.32 155.21 l
+122.87 237.27 l
+124.19 245.01 l
+124.96 154.03 l
+125.51 250.12 l
+126.28 153.78 l
+126.83 251.57 l
+127.6 153.85 l
+128.92 154.24 l
+129.47 243.05 l
+130.24 154.86 l
+130.85 235.33 l
+131.56 155.58 l
+132.28 243.76 l
+132.88 156.27 l
+133.6 254.14 l
+134.92 260.58 l
+135.47 156.41 l
+136.24 261.76 l
+136.79 156.44 l
+137.56 257.44 l
+138.11 156.58 l
+138.88 248.46 l
+139.49 156.16 l
+140.81 155.51 l
+141.36 234.3 l
+142.13 154.89 l
+142.68 241.46 l
+143.45 154.43 l
+144 246.05 l
+144.77 154.22 l
+145.32 247.11 l
+146.64 244.39 l
+147.41 154.71 l
+147.96 238.43 l
+148.73 155.31 l
+150.05 156.02 l
+150.71 237.81 l
+151.37 156.69 l
+152.09 248.91 l
+152.64 156.87 l
+153.41 254.57 l
+153.96 156.81 l
+154.73 255.27 l
+155.28 156.87 l
+156.05 250.86 l
+157.37 242.17 l
+157.98 156.6 l
+158.64 231.75 l
+159.3 156.02 l
+160.62 155.46 l
+161.17 235.77 l
+161.94 155.05 l
+162.49 239.72 l
+163.26 154.89 l
+163.81 240.37 l
+164.58 155.01 l
+165.13 237.58 l
+165.9 155.4 l
+166.45 231.85 l
+167.83 225.31 l
+168.54 156.64 l
+169.26 233.02 l
+169.86 157.25 l
+170.58 241.37 l
+171.13 157.39 l
+172.45 157.38 l
+173.22 246.44 l
+173.77 157.45 l
+174.54 242.08 l
+175.09 157.59 l
+175.86 233.95 l
+177.13 224.48 l
+177.79 156.69 l
+178.34 222.72 l
+179.11 156.21 l
+179.66 228.22 l
+180.43 155.88 l
+181.75 155.75 l
+182.3 231.78 l
+183.07 155.9 l
+183.62 229.03 l
+184.39 156.27 l
+184.94 223.7 l
+185.71 156.8 l
+186.32 217.96 l
+187.03 157.39 l
+187.75 224.92 l
+189.07 232.01 l
+189.62 158.07 l
+190.39 235.89 l
+190.94 158.07 l
+191.71 235.77 l
+192.26 158.14 l
+193.03 231.62 l
+193.58 158.28 l
+194.96 157.94 l
+195.62 215.96 l
+196.28 157.5 l
+196.83 214.76 l
+198.15 219.3 l
+198.92 156.85 l
+199.47 221.85 l
+200.24 156.76 l
+200.79 221.83 l
+201.56 156.9 l
+202.11 219.21 l
+202.88 157.25 l
+203.49 210.48 l
+204.2 157.71 l
+205.52 158.24 l
+206.24 215.61 l
+206.84 158.72 l
+207.56 221.34 l
+208.11 158.81 l
+208.88 224.29 l
+210.2 223.86 l
+210.75 158.89 l
+211.52 220.11 l
+212.07 159.04 l
+212.84 213.72 l
+213.45 158.75 l
+214.11 206.7 l
+214.77 158.4 l
+216.09 158.08 l
+216.64 209.51 l
+217.41 157.89 l
+217.96 211.36 l
+218.73 157.85 l
+219.28 211.09 l
+220.05 157.99 l
+220.6 208.71 l
+221.92 204.62 l
+222.69 158.7 l
+223.3 200.65 l
+224.01 159.12 l
+225.33 159.53 l
+226.05 209.98 l
+226.6 159.6 l
+227.37 212.08 l
+227.92 159.63 l
+228.69 211.45 l
+229.24 159.71 l
+230.01 208.17 l
+231.33 203.19 l
+231.94 159.55 l
+232.6 197.83 l
+233.26 159.25 l
+234.58 158.98 l
+235.07 199.09 l
+235.9 158.81 l
+236.45 202.45 l
+237.22 158.75 l
+237.77 202.42 l
+238.54 158.84 l
+239.09 200.65 l
+239.86 159.07 l
+240.41 197.46 l
+241.18 159.39 l
+241.84 194.68 l
+243.22 199.16 l
+243.82 160.04 l
+244.54 203.11 l
+245.09 160.08 l
+245.86 205.13 l
+246.41 160.08 l
+247.18 204.85 l
+247.73 160.11 l
+249.1 160.18 l
+249.82 197.9 l
+250.43 159.95 l
+251.09 193.25 l
+252.3 193.39 l
+253.07 159.46 l
+253.62 196 l
+254.39 159.32 l
+254.94 197.39 l
+255.71 159.28 l
+256.26 197.3 l
+257.03 159.37 l
+258.35 159.56 l
+258.9 192.86 l
+259.67 159.83 l
+260.33 190.67 l
+260.99 160.13 l
+261.71 194.59 l
+262.31 160.41 l
+263.03 197.97 l
+264.35 199.67 l
+264.9 160.43 l
+265.67 199.33 l
+266.22 160.46 l
+266.99 197.02 l
+267.59 160.52 l
+268.31 193.18 l
+268.91 160.32 l
+270.24 160.09 l
+270.79 189.51 l
+271.56 159.9 l
+272.11 191.75 l
+273.43 192.93 l
+274.2 159.74 l
+274.75 192.81 l
+275.52 159.81 l
+276.07 191.38 l
+276.84 159.99 l
+277.39 188.89 l
+278.16 160.23 l
+279.48 160.48 l
+280.2 190.66 l
+280.8 160.73 l
+281.52 193.58 l
+282.07 160.73 l
+282.84 195.01 l
+283.39 160.73 l
+284.16 194.68 l
+285.48 192.63 l
+286.08 160.8 l
+286.8 189.24 l
+287.4 160.62 l
+288.73 160.43 l
+289.28 186.32 l
+290.05 160.25 l
+290.6 188.29 l
+291.37 160.13 l
+291.92 189.32 l
+292.69 160.11 l
+293.24 189.21 l
+294.01 160.18 l
+294.56 187.94 l
+295.88 185.75 l
+296.65 160.53 l
+297.31 184.48 l
+297.97 160.76 l
+298.69 187.6 l
+299.29 160.96 l
+300.56 160.96 l
+301.33 191.48 l
+301.88 160.96 l
+302.65 191.18 l
+303.2 160.99 l
+303.97 189.35 l
+305.29 186.35 l
+305.89 160.83 l
+306.55 183.32 l
+307.22 160.66 l
+307.77 184.02 l
+308.54 160.5 l
+309.86 160.39 l
+310.41 186.78 l
+311.18 160.36 l
+311.73 186.69 l
+312.5 160.43 l
+313.05 185.56 l
+313.82 160.55 l
+314.37 183.62 l
+315.14 160.75 l
+315.8 182.68 l
+316.46 160.94 l
+317.18 185.63 l
+318.5 188.05 l
+319.05 161.12 l
+319.82 189.24 l
+320.37 161.1 l
+321.14 189 l
+321.69 161.12 l
+323.06 161.13 l
+323.78 184.61 l
+324.38 160.97 l
+325.04 181.87 l
+325.7 160.8 l
+326.26 182.75 l
+327.58 184.5 l
+328.35 160.53 l
+328.9 185.44 l
+329.67 160.5 l
+330.22 185.4 l
+330.99 160.55 l
+331.54 184.38 l
+332.31 160.68 l
+333.63 160.83 l
+334.29 181.94 l
+334.95 161.03 l
+335.67 184.87 l
+336.99 187.27 l
+337.54 161.17 l
+338.31 188.47 l
+338.86 161.15 l
+339.63 188.27 l
+340.18 161.17 l
+340.95 186.72 l
+341.55 161.17 l
+342.27 184.1 l
+342.87 160.99 l
+344.19 160.82 l
+344.75 182.61 l
+345.52 160.64 l
+346.07 184.41 l
+346.84 160.53 l
+347.39 185.4 l
+348.16 160.5 l
+348.71 185.42 l
+349.92 299.27 l
+350.8 160.66 l
+351.35 182.7 l
+352.12 160.82 l
+353.44 161.01 l
+354.1 184.59 l
+354.71 161.15 l
+355.48 187.9 l
+356.03 161.12 l
+356.8 189.19 l
+357.35 161.1 l
+358.12 189.05 l
+359.44 187.48 l
+360.04 161.1 l
+360.76 184.82 l
+361.36 160.9 l
+362.02 182.24 l
+362.68 160.71 l
+364.01 160.53 l
+364.56 185.58 l
+365.33 160.41 l
+365.88 186.67 l
+366.65 160.36 l
+367.2 186.74 l
+367.97 160.41 l
+368.52 185.77 l
+369.29 160.52 l
+369.84 183.95 l
+371.27 183.78 l
+371.93 160.87 l
+372.64 187.22 l
+373.2 161.03 l
+373.97 189.95 l
+374.52 160.97 l
+375.29 191.38 l
+375.84 160.96 l
+377.16 160.96 l
+377.93 189.58 l
+378.53 160.94 l
+379.25 186.72 l
+380.46 184.06 l
+381.17 160.5 l
+381.72 185.77 l
+382.5 160.3 l
+383.05 187.94 l
+383.82 160.16 l
+385.14 160.11 l
+385.69 189.28 l
+386.46 160.15 l
+387.01 188.22 l
+387.78 160.27 l
+388.33 186.25 l
+389.1 160.46 l
+389.76 186.32 l
+390.42 160.66 l
+391.13 190.21 l
+392.46 193.28 l
+393.01 160.76 l
+393.78 194.91 l
+394.33 160.73 l
+395.1 194.75 l
+395.65 160.73 l
+396.42 192.88 l
+397.02 160.68 l
+398.34 160.45 l
+398.95 186.85 l
+399.66 160.18 l
+400.21 188.91 l
+401.54 191.36 l
+402.31 159.79 l
+402.86 192.77 l
+403.63 159.74 l
+404.18 192.88 l
+404.95 159.79 l
+405.5 191.68 l
+406.27 159.93 l
+407.59 160.15 l
+408.3 189.77 l
+408.91 160.36 l
+409.62 194.27 l
+410.17 160.53 l
+410.95 197.76 l
+412.27 199.56 l
+412.82 160.43 l
+413.59 199.35 l
+414.14 160.43 l
+414.91 197.15 l
+415.51 160.36 l
+416.23 193.44 l
+416.83 160.09 l
+418.15 159.79 l
+418.7 192.88 l
+419.47 159.53 l
+420.02 195.68 l
+420.8 159.35 l
+421.35 197.27 l
+422.12 159.28 l
+422.67 197.34 l
+423.44 159.33 l
+423.99 195.89 l
+425.31 193.28 l
+426.08 159.74 l
+426.79 194.01 l
+427.4 160.01 l
+428.66 160.18 l
+429.43 203.11 l
+429.99 160.11 l
+430.76 205.1 l
+431.31 160.08 l
+432.08 204.75 l
+432.63 160.08 l
+433.4 202.14 l
+434.72 197.82 l
+435.32 159.67 l
+435.93 194.54 l
+436.64 159.32 l
+437.96 159.04 l
+438.46 199.24 l
+439.29 158.82 l
+439.84 202.38 l
+440.61 158.75 l
+441.16 202.38 l
+441.93 158.84 l
+442.48 200.65 l
+443.25 159.04 l
+443.8 197.59 l
+444.57 159.32 l
+445.28 198.75 l
+446.6 204.61 l
+447.15 159.81 l
+447.92 209.03 l
+448.47 159.72 l
+449.25 211.17 l
+449.8 159.69 l
+450.57 210.64 l
+451.12 159.69 l
+452.49 159.58 l
+453.21 202.52 l
+453.81 159.21 l
+454.42 198.98 l
+455.68 202.45 l
+456.45 158.49 l
+457 205.96 l
+457.77 158.28 l
+458.33 207.83 l
+459.1 158.21 l
+459.65 207.71 l
+460.42 158.31 l
+461.74 158.54 l
+462.29 202.08 l
+463.06 158.86 l
+463.77 203.78 l
+464.38 159.19 l
+465.09 210.32 l
+466.41 215.19 l
+466.96 159.32 l
+467.74 217.44 l
+468.29 159.28 l
+469.06 216.69 l
+469.61 159.3 l
+470.38 213.03 l
+470.98 159.16 l
+471.7 207.39 l
+472.3 158.72 l
+473.62 158.26 l
+474.17 208.29 l
+474.94 157.85 l
+475.49 212.56 l
+476.81 214.94 l
+477.59 157.47 l
+478.14 215.03 l
+478.91 157.55 l
+479.46 212.84 l
+480.23 157.8 l
+480.78 208.89 l
+481.55 158.15 l
+482.87 158.54 l
+483.58 219.67 l
+484.13 158.74 l
+484.9 225.68 l
+485.45 158.61 l
+486.22 228.59 l
+486.78 158.54 l
+487.55 227.83 l
+488.87 223.6 l
+489.47 158.35 l
+490.19 216.77 l
+490.79 157.82 l
+492.11 157.27 l
+492.66 218.01 l
+493.43 156.81 l
+493.98 222.91 l
+494.75 156.5 l
+495.3 225.47 l
+496.08 156.41 l
+496.63 225.27 l
+497.4 156.53 l
+497.95 222.36 l
+499.27 217.41 l
+500.04 157.31 l
+500.75 221.09 l
+501.36 157.77 l
+502.07 230.3 l
+502.62 157.99 l
+503.94 157.87 l
+504.71 240.11 l
+505.26 157.82 l
+506.04 238.84 l
+506.59 157.84 l
+507.36 233.53 l
+507.96 157.57 l
+508.68 225.29 l
+509.89 220.76 l
+510.6 156.37 l
+511.15 226.97 l
+511.92 155.86 l
+513.24 155.53 l
+513.79 235.01 l
+514.56 155.46 l
+515.12 234.44 l
+515.89 155.63 l
+516.44 230.81 l
+517.21 156.02 l
+517.76 224.9 l
+518.53 156.55 l
+519.24 229.58 l
+519.85 157.1 l
+520.56 239.79 l
+521.88 247.11 l
+522.43 157.22 l
+523.2 250.14 l
+523.75 157.17 l
+524.53 248.31 l
+525.08 157.2 l
+525.9 233 l
+526.45 156.92 l
+527.77 156.27 l
+528.38 227.65 l
+529.09 155.6 l
+529.64 234.64 l
+530.96 240.37 l
+531.73 154.71 l
+532.28 243 l
+533.05 154.64 l
+533.6 242.03 l
+534.38 154.89 l
+534.93 237.72 l
+535.7 155.35 l
+537.02 155.95 l
+537.73 236.63 l
+538.34 156.55 l
+539.05 247.56 l
+539.6 156.81 l
+540.37 255.24 l
+541.69 258.13 l
+542.24 156.65 l
+543.01 255.69 l
+543.57 156.72 l
+544.34 248.45 l
+544.94 156.39 l
+545.6 237.92 l
+546.26 155.68 l
+547.58 155 l
+548.13 240.6 l
+548.9 154.41 l
+549.45 246.47 l
+550.22 154.1 l
+550.77 248.96 l
+551.54 154.06 l
+552.09 247.6 l
+553.42 242.68 l
+554.19 154.86 l
+554.74 235.22 l
+555.51 155.53 l
+556.22 241.83 l
+556.83 156.18 l
+558.09 156.44 l
+558.86 260.95 l
+559.41 156.34 l
+560.18 263.6 l
+560.73 156.32 l
+561.5 260.6 l
+S
+Q
+q
+1 0.79 0.2 rg
+0.06 0.16 0.26 RG
+1.2 w
+98.02 352.09 m
+98.02 354.08 96.41 355.69 94.42 355.69 c
+92.43 355.69 90.82 354.08 90.82 352.09 c
+90.82 350.1 92.43 348.49 94.42 348.49 c
+96.41 348.49 98.02 350.1 98.02 352.09 c
+B
+Q
+q
+0.06 0.16 0.26 RG
+0.7 w
+94.42 352.09 m 104.42 352.09 l S
+Q
+q
+1 1 1 rg
+0.06 0.16 0.26 RG
+0.75 w
+104.42 340.09 120.97 24 re
+B
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+110.42 354.59 Td
+(Peak event: 52.00 A \(12.48 kW\)) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.8 Tf
+110.42 344.89 Td
+(2025-01-11 22:00 UTC) Tj
+ET
+Q
+q
+0.96 0.97 0.98 rg
+0.76 0.81 0.86 RG
+0.6 w
+36 46 540 48 re
+B
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.1 Tf
+43 83 Td
+(10. EVIDENCE INTEGRITY & CALCULATION LOCK NOTICE) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.7 Tf
+43 73 Td
+(All numerical calculations, load schedules, historical metering statistics, and the demand profile chart in this report are locked outputs generated locally in the browser by) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.7 Tf
+43 64.4 Td
+(CanmetENERGY-Ottawa\222s LEEP SPARK Tool \(no data is transmitted to external servers; no PDF scripts or XFA are used\). Only administrative metadata, compatible) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.7 Tf
+43 55.8 Td
+(regulatory wording, and preparer sign-off fields are editable.) Tj
+ET
+Q
+q
+0.64 0.71 0.79 RG
+0.6 w
+36 684 540 17 re
+S
+Q
+q
+0.76 0.81 0.86 RG
+0.6 w
+36 34 m 576 34 l S
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F1 6.8 Tf
+36 23 Td
+(LEEP SPARK Tool \267 CanmetENERGY-Ottawa \(NRCan\) \267 Local client-side calculation) Tj
+ET
+Q
+q
+0.35 0.42 0.5 rg
+BT
+/F3 6.8 Tf
+310.02 23 Td
+(Calculation worksheet \227 confirm with AHJ) Tj
+ET
+Q
+q
+0.06 0.16 0.26 rg
+BT
+/F2 7.2 Tf
+536.97 23 Td
+(Page 2 of 2) Tj
+ET
+Q
+endstream
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (report_date) /TU (Report Date) /V (2026-03-15) /DV (2026-03-15) /Ff 0 /Rect [498 744 571 758] /P 6 0 R /F 4 /DA (/Helv 7.8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 11 0 R >> >>
+endobj
+11 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 73 14] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 166 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 72.36 13.36 re B
+Q
+/Tx BMC
+q
+2 1 67 12 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 7.8 Tf
+4 4.19 Td
+(2026-03-15) Tj
+ET
+Q
+EMC
+endstream
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (project_address) /TU (Project / Site Address) /V <FEFF003400300030002000530061006D0070006C006500200043006F006E00660065006400650072006100740069006F006E0020005700610079000A0041006E00790074006F0077006E002C002000430061006E00610064006100200041003100410020003100410031> /DV <FEFF003400300030002000530061006D0070006C006500200043006F006E00660065006400650072006100740069006F006E0020005700610079000A0041006E00790074006F0077006E002C002000430061006E00610064006100200041003100410020003100410031> /Ff 4096 /Rect [36 661 301 687] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 13 0 R >> >>
+endobj
+13 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 265 26] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 239 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 264.36 25.36 re B
+Q
+/Tx BMC
+q
+2 1 259 24 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8 Tf
+4 15.5 Td
+(400 Sample Confederation Way) Tj
+ET
+BT
+/Helv 8 Tf
+4 5.5 Td
+(Anytown, Canada A1A 1A1) Tj
+ET
+Q
+EMC
+endstream
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (description_of_work) /TU (Description of Proposed Work) /V (Central Air-Source Heat Pump \(MCA\) \(34.0 A\), EV Supply Equipment \(40 A\) \(40.0 A\)) /DV (Central Air-Source Heat Pump \(MCA\) \(34.0 A\), EV Supply Equipment \(40 A\) \(40.0 A\)) /Ff 4096 /Rect [36 624.5 301 649.5] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 15 0 R >> >>
+endobj
+15 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 265 25] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 275 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 264.36 24.36 re B
+Q
+/Tx BMC
+q
+2 1 259 23 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8 Tf
+4 14.5 Td
+(Central Air-Source Heat Pump \(MCA\) \(34.0 A\), EV Supply Equipment) Tj
+ET
+BT
+/Helv 8 Tf
+4 4.5 Td
+(\(40 A\) \(40.0 A\)) Tj
+ET
+Q
+EMC
+endstream
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (permit_reference) /TU (Permit Ref. \(if applicable\)) /V () /DV () /Ff 0 /Rect [311 670 439.5 687] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 17 0 R >> >>
+endobj
+17 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 128.5 17] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 107 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 127.86 16.36 re B
+Q
+/Tx BMC
+q
+2 1 122.5 15 re W n
+Q
+EMC
+endstream
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (site_contact) /TU (Site Owner / Contact) /V (Sample Property Owner) /DV (Sample Property Owner) /Ff 0 /Rect [447.5 670 576 687] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 19 0 R >> >>
+endobj
+19 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 128.5 17] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 179 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 127.86 16.36 re B
+Q
+/Tx BMC
+q
+2 1 122.5 15 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8 Tf
+4 5.62 Td
+(Sample Property Owner) Tj
+ET
+Q
+EMC
+endstream
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (utility_name) /TU (Electrical Utility / LDC) /V (Local Electric Utility / LDC) /DV (Local Electric Utility / LDC) /Ff 131072 /Opt [(Local Electric Utility / LDC) (Third-Party Data Logger / Meter) (Other \(specify\))] /Rect [311 632.5 459 649.5] /P 6 0 R /F 4 /DA (/Helv 7.8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 21 0 R >> >>
+endobj
+21 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 148 17] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 247 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 147.36 16.36 re B
+Q
+q
+0.35 0.42 0.5 rg
+137.9 9.9 m 143.1 9.9 l 140.5 6.5 l h f
+Q
+/Tx BMC
+q
+2 1 132 15 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 7.8 Tf
+4 5.69 Td
+(Local Electric Utility / LDC) Tj
+ET
+Q
+EMC
+endstream
+endobj
+22 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (utility_other) /TU (If Other \(specify\)) /V () /DV () /Ff 0 /Rect [467 632.5 576 649.5] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 23 0 R >> >>
+endobj
+23 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 109 17] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 105 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 108.36 16.36 re B
+Q
+/Tx BMC
+q
+2 1 103 15 re W n
+Q
+EMC
+endstream
+endobj
+24 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (regulatory_wording) /TU (Applicable Regulatory Reference / Wording \(compatible with calculation performed\):) /V <FEFF0043005300410020004300320032002E00310020002800430061006E0061006400690061006E00200045006C0065006300740072006900630061006C00200043006F006400650029002C002000520075006C006500200038002D00310030003600200038002900202014002000470065006E006500720061006C00200068006900730074006F0072006900630061006C002000640065006D0061006E00640020006D006500740068006F0064002000280063006F006E006600690072006D002000770069007400680020006C006F00630061006C002000410048004A0029> /DV <FEFF0043005300410020004300320032002E00310020002800430061006E0061006400690061006E00200045006C0065006300740072006900630061006C00200043006F006400650029002C002000520075006C006500200038002D00310030003600200038002900202014002000470065006E006500720061006C00200068006900730074006F0072006900630061006C002000640065006D0061006E00640020006D006500740068006F0064002000280063006F006E006600690072006D002000770069007400680020006C006F00630061006C002000410048004A0029> /Ff 131072 /Opt [<FEFF0043005300410020004300320032002E00310020002800430061006E0061006400690061006E00200045006C0065006300740072006900630061006C00200043006F006400650029002C002000520075006C006500200038002D00310030003600200038002900202014002000470065006E006500720061006C00200068006900730074006F0072006900630061006C002000640065006D0061006E00640020006D006500740068006F0064002000280063006F006E006600690072006D002000770069007400680020006C006F00630061006C002000410048004A0029> <FEFF0043005300410020004300320032002E0031002000280043004500430029002000520075006C006500200038002D00310030003600200038002900200026002000520075006C006500200038002D00310030003400202014002000470065006E006500720061006C002000730063007200650065006E0069006E006700200077006F0072006B00730068006500650074>] /Rect [36 551.7 576 568.2] /P 6 0 R /F 4 /DA (/Helv 7.5 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 25 0 R >> >>
+endobj
+25 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 540 16.5] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 343 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 539.36 15.86 re B
+Q
+q
+0.35 0.42 0.5 rg
+529.9 9.65 m 535.1 9.65 l 532.5 6.25 l h f
+Q
+/Tx BMC
+q
+2 1 524 14.5 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 7.5 Tf
+4 5.55 Td
+(CSA C22.1 \(Canadian Electrical Code\), Rule 8-106 8\) \227 General historical demand method \(confirm with local AHJ\)) Tj
+ET
+Q
+EMC
+endstream
+endobj
+26 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (admin_notes) /TU (Administrative / Permit Notes) /V () /DV () /Ff 4096 /Rect [36 189.9 576 211.9] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 27 0 R >> >>
+endobj
+27 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 540 22] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 105 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 539.36 21.36 re B
+Q
+/Tx BMC
+q
+2 1 534 20 re W n
+Q
+EMC
+endstream
+endobj
+28 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (preparer_name) /TU (Preparer Name) /V (Robin Chen) /DV (Robin Chen) /Ff 0 /Rect [36 158.9 302 174.9] /P 6 0 R /F 4 /DA (/Helv 8.2 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 29 0 R >> >>
+endobj
+29 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 266 16] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 168 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 265.36 15.36 re B
+Q
+/Tx BMC
+q
+2 1 260 14 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8.2 Tf
+4 5.05 Td
+(Robin Chen) Tj
+ET
+Q
+EMC
+endstream
+endobj
+30 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (preparer_organization) /TU (Organization / Company) /V (Sample Energy Retrofit Consulting) /DV (Sample Energy Retrofit Consulting) /Ff 0 /Rect [310 158.9 576 174.9] /P 6 0 R /F 4 /DA (/Helv 8.2 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 31 0 R >> >>
+endobj
+31 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 266 16] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 191 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 265.36 15.36 re B
+Q
+/Tx BMC
+q
+2 1 260 14 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8.2 Tf
+4 5.05 Td
+(Sample Energy Retrofit Consulting) Tj
+ET
+Q
+EMC
+endstream
+endobj
+32 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Ch /T (preparer_role) /TU (Role / Qualification) /V (Electrical Contractor / Master Electrician) /DV (Electrical Contractor / Master Electrician) /Ff 131072 /Opt [(Electrical Contractor / Master Electrician) (Licensed / Certified Electrician) (Professional Engineer \(P.Eng.\)) (Electrical Designer / Energy Advisor) (Homeowner / Property Owner) (Other \(specify\))] /Rect [36 128.9 349 144.9] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 33 0 R >> >>
+endobj
+33 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 313 16] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 257 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 312.36 15.36 re B
+Q
+q
+0.35 0.42 0.5 rg
+302.9 9.4 m 308.1 9.4 l 305.5 6 l h f
+Q
+/Tx BMC
+q
+2 1 297 14 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8 Tf
+4 5.12 Td
+(Electrical Contractor / Master Electrician) Tj
+ET
+Q
+EMC
+endstream
+endobj
+34 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (preparer_role_other) /TU (If Other \(specify\)) /V () /DV () /Ff 0 /Rect [357 128.9 576 144.9] /P 6 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 35 0 R >> >>
+endobj
+35 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 219 16] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 105 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 218.36 15.36 re B
+Q
+/Tx BMC
+q
+2 1 213 14 re W n
+Q
+EMC
+endstream
+endobj
+36 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (preparer_date) /TU (Date) /V (2026-03-15) /DV (2026-03-15) /Ff 0 /Rect [36 96.9 140 114.9] /P 6 0 R /F 4 /DA (/Helv 8.2 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 37 0 R >> >>
+endobj
+37 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 104 18] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 167 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 103.36 17.36 re B
+Q
+/Tx BMC
+q
+2 1 98 16 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8.2 Tf
+4 6.05 Td
+(2026-03-15) Tj
+ET
+Q
+EMC
+endstream
+endobj
+38 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (preparer_signature) /TU (Signature \(type or sign after printing\)) /V () /DV () /Ff 0 /Rect [148 96.9 576 114.9] /P 6 0 R /F 4 /DA (/Helv 8.5 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 39 0 R >> >>
+endobj
+39 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 428 18] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 105 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 427.36 17.36 re B
+Q
+/Tx BMC
+q
+2 1 422 16 re W n
+Q
+EMC
+endstream
+endobj
+40 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (data_source_description) /TU (Historical Data Source Description \(administrative note\):) /V (Utility interval data CSV export) /DV (Utility interval data CSV export) /Ff 0 /Rect [36 684 576 701] /P 7 0 R /F 4 /DA (/Helv 8 Tf 0.09 0.13 0.19 rg) /BS << /W 0.65 /S /S >> /MK << /BC [0.64 0.71 0.79] /BG [0.98 0.99 1] >> /AP << /N 41 0 R >> >>
+endobj
+41 0 obj
+<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 540 17] /Resources << /Font << /Helv 3 0 R /HelvB 4 0 R >> >> /Length 188 >>
+stream
+q
+0.98 0.99 1 rg
+0.64 0.71 0.79 RG
+0.65 w
+0.32 0.32 539.36 16.36 re B
+Q
+/Tx BMC
+q
+2 1 534 15 re W n
+0.09 0.13 0.19 rg
+BT
+/Helv 8 Tf
+4 5.62 Td
+(Utility interval data CSV export) Tj
+ET
+Q
+EMC
+endstream
+endobj
+xref
+0 42
+0000000000 65535 f 
+0000000015 00000 n 
+0000000308 00000 n 
+0000000371 00000 n 
+0000000468 00000 n 
+0000000570 00000 n 
+0000000675 00000 n 
+0000000936 00000 n 
+0000001099 00000 n 
+0000012745 00000 n 
+0000030474 00000 n 
+0000030776 00000 n 
+0000031108 00000 n 
+0000031829 00000 n 
+0000032235 00000 n 
+0000032722 00000 n 
+0000033164 00000 n 
+0000033469 00000 n 
+0000033745 00000 n 
+0000034079 00000 n 
+0000034427 00000 n 
+0000034880 00000 n 
+0000035294 00000 n 
+0000035589 00000 n 
+0000035861 00000 n 
+0000037880 00000 n 
+0000038392 00000 n 
+0000038696 00000 n 
+0000038968 00000 n 
+0000039277 00000 n 
+0000039612 00000 n 
+0000039985 00000 n 
+0000040343 00000 n 
+0000040936 00000 n 
+0000041360 00000 n 
+0000041661 00000 n 
+0000041933 00000 n 
+0000042232 00000 n 
+0000042566 00000 n 
+0000042888 00000 n 
+0000043160 00000 n 
+0000043563 00000 n 
+trailer
+<< /Size 42 /Root 1 0 R >>
+startxref
+43918
+%%EOF
