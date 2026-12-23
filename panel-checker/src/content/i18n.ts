@@ -274,6 +274,12 @@ export const en = {
       'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.',
     xmlUnsupportedUnit:
       'Uploaded Green Button XML does not contain electrical energy readings in Watt-hours (Wh). Unsupported units (such as W, VArh, or VAh) cannot be imported automatically.',
+    xmlCumulativeOnly:
+      'Uploaded Green Button XML only contains cumulative register readings, which cannot be used as interval energy consumption.',
+    xmlNoDeliveredStream:
+      'Uploaded Green Button XML does not contain a delivered interval electricity consumption stream (only export, net, or cumulative register streams were found).',
+    xmlAmbiguousStreams:
+      'Uploaded Green Button XML contains multiple or conflicting ReadingType definitions without valid stream links and cannot be safely combined.',
     pdfSectionRequired: 'At least one section is required to build the PDF.',
     unableGeneratePdf: 'Unable to generate the PDF report.',
     verdictOk: 'Demand appears to be within the main breaker allowance.',
@@ -560,6 +566,12 @@ export const fr: Copy = {
       'Le fichier XML Green Button téléversé ne contient pas de données d’électricité. Seuls les relevés de consommation électrique sont pris en charge.',
     xmlUnsupportedUnit:
       'Le fichier XML Green Button téléversé ne contient pas de relevés d’énergie électrique en wattheures (Wh). Les unités non prises en charge (telles que W, VArh ou VAh) ne peuvent pas être importées automatiquement.',
+    xmlCumulativeOnly:
+      'Le fichier XML Green Button téléversé ne contient que des relevés de registre cumulatif, qui ne peuvent pas être utilisés comme consommation d’énergie par intervalle.',
+    xmlNoDeliveredStream:
+      'Le fichier XML Green Button téléversé ne contient aucune série d’intervalle de consommation électrique livrée (seules des séries d’exportation, nettes ou de registre cumulatif ont été trouvées).',
+    xmlAmbiguousStreams:
+      'Le fichier XML Green Button téléversé contient plusieurs définitions ReadingType ou des multiplicateurs contradictoires sans liens de série valides et ne peut pas être combiné de façon sécuritaire.',
     pdfSectionRequired: 'Au moins une section est requise pour générer le PDF.',
     unableGeneratePdf: 'Impossible de générer le rapport PDF.',
     verdictOk: 'La demande semble respecter la capacité permise du disjoncteur principal.',

@@ -832,4 +832,186 @@ describe('Green Button end-to-end XML interoperability suite', () => {
     });
     assert.throws(() => parseGreenButtonXml(forwardWattsReverseWh), /Watt-hours \(Wh\)/);
   });
+
+  it('Scenario 20 (Issue #47): rejects export-only, net-only, cumulative-only, and mixed non-delivered streams instead of merging allReadings', () => {
+    const hourly = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 2_400_000);
+    const cumulative = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => 50_000_000 + i * 1_000);
+
+    // Export-only (flowDirection=19)
+    const exportOnlyXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-EXP',
+          readingTypeId: 'RT-EXP',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: hourly
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(exportOnlyXml), /does not contain a delivered interval electricity consumption stream/);
+
+    // Net-only (flowDirection=4)
+    const netOnlyXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-NET',
+          readingTypeId: 'RT-NET',
+          flowDirection: 4,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: hourly
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(netOnlyXml), /does not contain a delivered interval electricity consumption stream/);
+
+    // Cumulative register only (accumulationBehaviour = 1, 2, 3)
+    for (const accum of [1, 2, 3]) {
+      const cumOnlyXml = buildGreenButtonXml({
+        streams: [
+          {
+            meterReadingId: `MR-CUM-${accum}`,
+            readingTypeId: `RT-CUM-${accum}`,
+            flowDirection: 1,
+            accumulationBehaviour: accum,
+            intervalLength: 3600,
+            powerOfTenMultiplier: 0,
+            readings: cumulative
+          }
+        ]
+      });
+      assert.throws(
+        () => parseGreenButtonXml(cumOnlyXml),
+        /only contains cumulative register readings/,
+        `Expected cumulative rejection for accumulationBehaviour=${accum}`
+      );
+    }
+
+    // Mixed export + cumulative + net with conflicting multipliers and NO delivered deltaData stream
+    const mixedNoDeliveredXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-EXP',
+          readingTypeId: 'RT-EXP',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: hourly
+        },
+        {
+          meterReadingId: 'MR-CUM',
+          readingTypeId: 'RT-CUM',
+          flowDirection: 1,
+          accumulationBehaviour: 1,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: cumulative
+        },
+        {
+          meterReadingId: 'MR-NET',
+          readingTypeId: 'RT-NET',
+          flowDirection: 4,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: hourly
+        }
+      ]
+    });
+    assert.throws(
+      () => parseGreenButtonXml(mixedNoDeliveredXml),
+      /does not contain a delivered interval electricity consumption stream/
+    );
+  });
+
+  it('Scenario 21 (Issue #47): rejects ambiguous or invalid unlinked XML while preserving bare legacy XML compatibility', () => {
+    const hourly = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 10 ? 4_800 : 1_200));
+
+    // Unlinked XML with 2 conflicting powerOfTenMultiplier / ReadingType declarations
+    const conflictingMultipliersXml = buildGreenButtonXml({
+      includeLinks: false,
+      streams: [
+        {
+          meterReadingId: 'MR-A',
+          readingTypeId: 'RT-A',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: hourly
+        },
+        {
+          meterReadingId: 'MR-B',
+          readingTypeId: 'RT-B',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: hourly
+        }
+      ]
+    });
+    assert.throws(
+      () => parseGreenButtonXml(conflictingMultipliersXml),
+      /multiple or conflicting ReadingType definitions/
+    );
+
+    // Unlinked single-ReadingType cumulative register is rejected
+    const unlinkedCumulativeXml = buildGreenButtonXml({
+      includeLinks: false,
+      streams: [
+        {
+          meterReadingId: 'MR-UC',
+          readingTypeId: 'RT-UC',
+          flowDirection: 1,
+          accumulationBehaviour: 1,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: hourly
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(unlinkedCumulativeXml), /only contains cumulative register readings/);
+
+    // Unlinked single-ReadingType reverse export is rejected
+    const unlinkedExportXml = buildGreenButtonXml({
+      includeLinks: false,
+      streams: [
+        {
+          meterReadingId: 'MR-UE',
+          readingTypeId: 'RT-UE',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: hourly
+        }
+      ]
+    });
+    assert.throws(
+      () => parseGreenButtonXml(unlinkedExportXml),
+      /does not contain a delivered interval electricity consumption stream/
+    );
+
+    // Bare legacy XML with NO ReadingType entries (only IntervalBlock/IntervalReading) still works
+    const irXml = hourly
+      .map(
+        (r) =>
+          `<espi:IntervalReading><espi:timePeriod><espi:duration>3600</espi:duration><espi:start>${r.start}</espi:start></espi:timePeriod><espi:value>${r.value}</espi:value></espi:IntervalReading>`
+      )
+      .join('');
+    const bareLegacyXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:espi="http://naesb.org/espi">
+  <entry><content><espi:LocalTimeParameters><espi:tzOffset>-18000</espi:tzOffset></espi:LocalTimeParameters></content></entry>
+  <entry><content><espi:IntervalBlock>${irXml}</espi:IntervalBlock></content></entry>
+</feed>`;
+    const { mapped } = endToEndXml(bareLegacyXml);
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6);
+  });
 });

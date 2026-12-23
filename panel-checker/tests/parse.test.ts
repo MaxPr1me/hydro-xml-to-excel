@@ -168,6 +168,24 @@ describe('Green Button feeds', () => {
     assert.equal(peakAmps(buildGreenButtonPreview(feed)), 5);
   });
 
+  it('rejects linked non-delivered streams rather than falling back to allReadings', () => {
+    const exported = hourlyReadings(start, HOURS_PER_YEAR, 2_000_000);
+    const register = hourlyReadings(start, HOURS_PER_YEAR, 95_000_000);
+    const feed: GreenButtonFeed = {
+      tzOffsetSeconds: -18000,
+      streams: [
+        { readingType: { ...delivered, flowDirection: 19 }, readings: exported },
+        { readingType: { flowDirection: 1, accumulationBehaviour: 1, intervalLength: 86400, powerOfTenMultiplier: 0 }, readings: register }
+      ],
+      allReadings: [...exported, ...register],
+      firstMultiplier: -3
+    };
+    assert.throws(
+      () => buildGreenButtonPreview(feed),
+      /does not contain a delivered interval electricity consumption stream/
+    );
+  });
+
   it('keeps true UTC instants and aligns hourly rows to local half-hour zones', () => {
     // Newfoundland (UTC-3:30): local midnight is 03:30 UTC.
     const nlStart = Date.UTC(2024, 0, 1, 3, 30) / 1000;

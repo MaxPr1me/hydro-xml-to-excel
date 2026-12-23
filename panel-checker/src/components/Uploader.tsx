@@ -59,6 +59,9 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
     if (lowered.includes('invalid xml')) return 'INVALID_XML';
     if (lowered.includes('does not contain electricity data')) return 'UNSUPPORTED_COMMODITY';
     if (lowered.includes('watt-hours (wh)')) return 'UNSUPPORTED_UNIT';
+    if (lowered.includes('cumulative register readings')) return 'UNSUPPORTED_ACCUMULATION';
+    if (lowered.includes('delivered interval electricity consumption')) return 'NO_DELIVERED_STREAM';
+    if (lowered.includes('multiple or conflicting readingtype')) return 'AMBIGUOUS_XML_STREAMS';
     return 'PARSE_FAILURE';
   };
 

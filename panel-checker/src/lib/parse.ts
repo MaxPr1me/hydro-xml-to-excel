@@ -13,6 +13,8 @@ const ESPI_NS = 'http://naesb.org/espi';
 const ATOM_NS = 'http://www.w3.org/2005/Atom';
 const ESPI_FLOW_FORWARD = 1;
 const ESPI_ACCUMULATION_DELTA_DATA = 4;
+// NAESB ESPI AccumulationKind: 1 = bulkQuantity, 2 = continuousCumulative, 3 = cumulative.
+const ESPI_ACCUMULATION_CUMULATIVE = new Set([1, 2, 3]);
 const ESPI_SERVICE_ELECTRICITY = 0;
 // NAESB ESPI CommodityKind: 0 = none/unspecified, 1 = electricitySecondaryMetered,
 // 2 = electricityPrimaryMetered, 26 = electricityTransmissionMetered.
@@ -449,7 +451,7 @@ export interface GreenButtonFeed {
   tzOffsetSeconds: number;
   /** MeterReading streams resolved through their Atom links to a ReadingType. */
   streams: GreenButtonStream[];
-  /** Every IntervalReading in document order; used when no delivered interval stream can be identified. */
+  /** Every IntervalReading in document order; used only for legacy unlinked single-stream exports. */
   allReadings: GreenButtonReading[];
   /** First powerOfTenMultiplier in the document; paired with allReadings. */
   firstMultiplier: number;
@@ -457,6 +459,10 @@ export interface GreenButtonFeed {
   serviceKinds?: number[];
   /** Document-level ReadingType descriptors (guards legacy unlinked XMLs). */
   readingTypes?: GreenButtonReadingType[];
+  /** Total <ReadingType> definitions present in the document. */
+  readingTypeCount?: number;
+  /** Distinct powerOfTenMultiplier values present across the document. */
+  distinctMultipliers?: number[];
 }
 
 function espiNumber(parent: Element | Document, tag: string): number | null {
@@ -512,6 +518,10 @@ function isWattHourEnergyReadingType(readingType: GreenButtonReadingType): boole
   }
   // Legacy or simplified feeds without <uom> are permitted only when <kind> is absent, unspecified (0), or energy (12).
   return true;
+}
+
+function isCumulativeAccumulation(accumulationBehaviour: number | null | undefined): boolean {
+  return accumulationBehaviour != null && ESPI_ACCUMULATION_CUMULATIVE.has(accumulationBehaviour);
 }
 
 function readGreenButtonFeed(doc: Document): GreenButtonFeed {
@@ -599,6 +609,43 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     }
   });
 
+  // Also inspect document-level UsagePoint / ReadingType elements for legacy XMLs without Atom <entry> wrappers.
+  if (!serviceKinds.length) {
+    Array.from(doc.getElementsByTagNameNS(ESPI_NS, 'UsagePoint')).forEach((usagePoint) => {
+      const serviceCategory = usagePoint.getElementsByTagNameNS(ESPI_NS, 'ServiceCategory')[0];
+      const serviceKind = serviceCategory ? espiNumber(serviceCategory, 'kind') : null;
+      if (serviceKind !== null) {
+        serviceKinds.push(serviceKind);
+      }
+    });
+  }
+  if (!allReadingTypes.length) {
+    Array.from(doc.getElementsByTagNameNS(ESPI_NS, 'ReadingType')).forEach((readingType) => {
+      allReadingTypes.push({
+        flowDirection: espiNumber(readingType, 'flowDirection'),
+        accumulationBehaviour: espiNumber(readingType, 'accumulationBehaviour'),
+        intervalLength: espiNumber(readingType, 'intervalLength'),
+        powerOfTenMultiplier: espiNumber(readingType, 'powerOfTenMultiplier'),
+        uom: espiNumber(readingType, 'uom'),
+        commodity: espiNumber(readingType, 'commodity'),
+        kind: espiNumber(readingType, 'kind')
+      });
+    });
+  }
+
+  const distinctMultipliers = Array.from(
+    new Set(
+      Array.from(doc.getElementsByTagNameNS(ESPI_NS, 'powerOfTenMultiplier'))
+        .map((node) => {
+          const text = node.textContent?.trim();
+          if (!text) return null;
+          const value = Number(text);
+          return Number.isFinite(value) ? value : null;
+        })
+        .filter((value): value is number => value !== null)
+    )
+  );
+
   const singleUsagePointKind =
     usagePointServiceKinds.size === 1 ? Array.from(usagePointServiceKinds.values())[0] : null;
 
@@ -620,7 +667,9 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     allReadings: readIntervalReadings(doc),
     firstMultiplier: espiNumber(doc, 'powerOfTenMultiplier') ?? 0,
     serviceKinds,
-    readingTypes: allReadingTypes
+    readingTypes: allReadingTypes,
+    readingTypeCount: allReadingTypes.length,
+    distinctMultipliers
   };
 }
 
@@ -628,6 +677,7 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
 // (delivered, net, solar export, cumulative registers). Only delivered real electrical energy in Watt-hours
 // (ServiceCategory/kind 0, electric commodity, uom 72, kind 12, flowDirection 1, accumulationBehaviour 4)
 // is eligible for Wh -> kWh -> Amps conversion. The finest interval wins, then the stream with the most readings.
+// Compatibility fallback to allReadings is restricted strictly to unlinked single-stream legacy exports.
 function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButtonReading[]; multiplier: number } {
   if (feed.streams.length > 0) {
     const electricStreams = feed.streams.filter(isElectricStream);
@@ -660,8 +710,7 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButt
       return { readings: chosen.readings, multiplier: chosen.readingType.powerOfTenMultiplier ?? 0 };
     }
 
-    // If forward delivered streams exist on electric UsagePoints but none are Wh (e.g., forward W/VArh
-    // alongside reverse Wh export), reject rather than falling back to mixed allReadings.
+    // Typed/linked streams exist without an eligible delivered Wh deltaData stream — never fall back to allReadings.
     const hasNonWhForwardElectric = electricStreams.some(
       (stream) =>
         stream.readingType.flowDirection === ESPI_FLOW_FORWARD &&
@@ -673,27 +722,72 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButt
       );
     }
 
-    return { readings: feed.allReadings, multiplier: feed.firstMultiplier };
+    if (whElectricStreams.every((stream) => isCumulativeAccumulation(stream.readingType.accumulationBehaviour))) {
+      throw new Error(
+        'Uploaded Green Button XML only contains cumulative register readings, which cannot be used as interval energy consumption.'
+      );
+    }
+
+    throw new Error(
+      'Uploaded Green Button XML does not contain a delivered interval electricity consumption stream (only export, net, or cumulative register streams were found).'
+    );
   }
 
-  // Legacy/unlinked XML without Atom links: still guard against explicit non-electric or non-Wh metadata.
+  // Legacy/unlinked XML without Atom links: guard against non-electric, non-Wh, ambiguous, cumulative, or export/net feeds.
   if (feed.serviceKinds?.length && !feed.serviceKinds.includes(ESPI_SERVICE_ELECTRICITY)) {
     throw new Error(
       'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.'
     );
   }
-  if (feed.readingTypes?.length) {
-    const electricTypes = feed.readingTypes.filter((rt) => isElectricCommodity(rt.commodity));
+
+  const readingTypes = feed.readingTypes ?? [];
+  const readingTypeCount = feed.readingTypeCount ?? readingTypes.length;
+  const distinctMultipliers =
+    feed.distinctMultipliers ??
+    Array.from(
+      new Set(
+        readingTypes
+          .map((rt) => rt.powerOfTenMultiplier)
+          .filter((multiplier): multiplier is number => multiplier !== null && multiplier !== undefined)
+      )
+    );
+
+  if (readingTypes.length) {
+    const electricTypes = readingTypes.filter((rt) => isElectricCommodity(rt.commodity));
     if (!electricTypes.length) {
       throw new Error(
         'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.'
       );
     }
-    if (!electricTypes.some(isWattHourEnergyReadingType)) {
+    if (readingTypeCount > 1 || distinctMultipliers.length > 1) {
+      throw new Error(
+        'Uploaded Green Button XML contains multiple or conflicting ReadingType definitions without valid stream links and cannot be safely combined.'
+      );
+    }
+    const single = electricTypes[0];
+    if (!isWattHourEnergyReadingType(single)) {
       throw new Error(
         'Uploaded Green Button XML does not contain electrical energy readings in Watt-hours (Wh). Unsupported units (such as W, VArh, or VAh) cannot be imported automatically.'
       );
     }
+    if (isCumulativeAccumulation(single.accumulationBehaviour)) {
+      throw new Error(
+        'Uploaded Green Button XML only contains cumulative register readings, which cannot be used as interval energy consumption.'
+      );
+    }
+    if (
+      single.flowDirection != null &&
+      single.flowDirection !== 0 &&
+      single.flowDirection !== ESPI_FLOW_FORWARD
+    ) {
+      throw new Error(
+        'Uploaded Green Button XML does not contain a delivered interval electricity consumption stream (only export, net, or cumulative register streams were found).'
+      );
+    }
+  } else if (readingTypeCount > 1 || distinctMultipliers.length > 1) {
+    throw new Error(
+      'Uploaded Green Button XML contains multiple or conflicting ReadingType definitions without valid stream links and cannot be safely combined.'
+    );
   }
 
   return { readings: feed.allReadings, multiplier: feed.firstMultiplier };

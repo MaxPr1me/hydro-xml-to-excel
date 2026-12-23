@@ -10,6 +10,9 @@ describe('localizeError', () => {
     assert.strictEqual(localizeError(en.home.manualError, 'fr'), fr.home.manualError);
     assert.strictEqual(localizeError(en.messages.xmlNonElectricity, 'fr'), fr.messages.xmlNonElectricity);
     assert.strictEqual(localizeError(en.messages.xmlUnsupportedUnit, 'fr'), fr.messages.xmlUnsupportedUnit);
+    assert.strictEqual(localizeError(en.messages.xmlCumulativeOnly, 'fr'), fr.messages.xmlCumulativeOnly);
+    assert.strictEqual(localizeError(en.messages.xmlNoDeliveredStream, 'fr'), fr.messages.xmlNoDeliveredStream);
+    assert.strictEqual(localizeError(en.messages.xmlAmbiguousStreams, 'fr'), fr.messages.xmlAmbiguousStreams);
   });
 
   it('translates dynamic messages while keeping their values', () => {
