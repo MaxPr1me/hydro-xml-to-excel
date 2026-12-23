@@ -12,6 +12,7 @@ import {
   effectiveDemandFactorPercent,
   effectiveLoadAmps,
   provenDemandAmps,
+  signedLoadBaseAmps,
   type PanelCalculationSummary
 } from './calc';
 import {
@@ -21,6 +22,7 @@ import {
   type CompatibleWordingOption,
   type JurisdictionConfig
 } from './jurisdictions';
+import { getLoadTypePreset, getZeroControlCopy } from './loadRules';
 import { tryComputeDemandStats } from './parse';
 import { convertToKwh } from './units';
 
@@ -483,17 +485,56 @@ export function buildEngineeringReportModel(options: {
     });
   });
 
+  let hasRemovalCredit = false;
+  let hasZeroControlledLoad = false;
+  let hasAhjDependentEms = false;
+
   inputs.newLoads.forEach((load) => {
     const df = effectiveDemandFactorPercent(load);
+    const baseAmps = signedLoadBaseAmps(load);
     const effAmps = effectiveLoadAmps(load);
+    const preset = getLoadTypePreset(load.loadType);
+    const zeroCopy = load.loadManagedZero ? getZeroControlCopy(load.loadType, jurisdictionId) : null;
+
+    if (effAmps < 0) {
+      hasRemovalCredit = true;
+    }
+    if (load.loadManagedZero) {
+      hasZeroControlledLoad = true;
+      if (zeroCopy?.requiresAhjConfirmation) {
+        hasAhjDependentEms = true;
+      }
+    }
+
+    let noteText: string;
+    if (load.loadManagedZero) {
+      const rulePart = zeroCopy
+        ? zeroCopy.pdfNote[lang]
+        : lang === 'fr'
+          ? 'Gestion de charge / verrouillage -> 0 A'
+          : 'Load managed / interlocked -> 0 A';
+      const nameplateStr = `${Math.abs(baseAmps).toFixed(1)} A`;
+      noteText = load.notes?.trim()
+        ? `${nameplateStr} · ${rulePart}`
+        : `${nameplateStr} · ${rulePart}`;
+    } else if (effAmps < 0) {
+      noteText =
+        load.notes?.trim() ||
+        (lang === 'fr' ? 'Crédit charge retirée (confirmer AC)' : 'Removed load credit (confirm AHJ)');
+    } else {
+      noteText =
+        load.notes?.trim() ||
+        (load.loadType ? preset.defaultNote(jurisdictionId)[lang] : lang === 'fr' ? 'Charge ajoutée' : 'Proposed addition');
+    }
+
     loadRows.push({
       kind: 'proposed',
       name: load.name.trim() || (lang === 'fr' ? 'Charge proposée' : 'Proposed load'),
       demandFactorPercent: df,
-      nameplateAmps: load.amps,
+      nameplateAmps: baseAmps,
       effectiveAmps: effAmps,
       effectiveKw: (effAmps * inputs.voltage) / 1000,
-      notes: load.notes?.trim() || (lang === 'fr' ? 'Charge ajoutée' : 'Proposed addition')
+      notes: noteText
     });
   });
 
@@ -540,6 +581,24 @@ export function buildEngineeringReportModel(options: {
   }
 
   const verificationItems = jurisdiction.verificationChecklist.map((item) => item[lang]);
+  if (hasZeroControlledLoad) {
+    verificationItems.unshift(
+      hasAhjDependentEms
+        ? lang === 'fr'
+          ? 'Charges contrôlées (0 A) : confirmer auprès de l’AC l’acceptation du dispositif de gestion de charge / SGE (règle 8-500, surveillance du service, sécurité intégrée).'
+          : 'Load-managed / EMS loads (0 A): confirm AHJ acceptance of non-EV EMS / load management compliance with Rule 8-500 (service monitoring, approval, fail-safe).'
+        : lang === 'fr'
+          ? 'Charges contrôlées / verrouillées (0 A) : confirmer l’approbation du SGEVÉ / SGE (règles 8-106 11) et 8-500) ou le verrouillage physique (règle 8-106 2)/3)).'
+          : 'Load-managed / interlocked loads (0 A): confirm EVEMS / EMS approval and service monitoring (Rules 8-106 11) & 8-500) or physical interlock (Rule 8-106 2)/3)).'
+    );
+  }
+  if (hasRemovalCredit) {
+    verificationItems.unshift(
+      lang === 'fr'
+        ? 'Crédits de charges retirées (−A) : obtenir l’approbation explicite de l’AC; l’ampérage nominal ne prouve pas que l’équipement retiré fonctionnait à 100 % à la pointe historique.'
+        : 'Removed-load credits (−A): obtain explicit AHJ acceptance; nameplate amps do not prove removed equipment operated at 100% during the 12-month historical peak.'
+    );
+  }
   if (!usingDefaultAssumptions) {
     const def = resolveJurisdictionDefaults(jurisdictionId, uploadMode);
     const defBreaker = def.breakerLoadingEnabled ? def.breakerLoadingPercent : 100;
@@ -553,7 +612,16 @@ export function buildEngineeringReportModel(options: {
 
   const autoDescription = inputs.newLoads.length
     ? inputs.newLoads
-        .map((l) => `${l.name.trim() || (lang === 'fr' ? 'Charge' : 'Load')} (${l.amps.toFixed(1)} A)`)
+        .map((l) => {
+          const label = l.name.trim() || (lang === 'fr' ? 'Charge' : 'Load');
+          if (l.loadManagedZero) {
+            return lang === 'fr'
+              ? `${label} (${Math.abs(l.amps).toFixed(1)} A, contrôlée/verrouillée -> 0 A)`
+              : `${label} (${Math.abs(l.amps).toFixed(1)} A, controlled/interlocked -> 0 A)`;
+          }
+          const eff = effectiveLoadAmps(l);
+          return `${label} (${eff >= 0 ? '' : '-'}${Math.abs(eff).toFixed(1)} A)`;
+        })
         .join(', ')
     : '';
 

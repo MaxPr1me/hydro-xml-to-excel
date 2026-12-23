@@ -1,6 +1,12 @@
 import { IntervalDatum, LoadEntry, PanelInputs, PanelVerdict } from '../types';
+import { isRemovalLoadType } from './loadRules';
 
-export function effectiveDemandFactorPercent(load: Pick<LoadEntry, 'demandFactorPercent'>): number {
+export function effectiveDemandFactorPercent(
+  load: Pick<LoadEntry, 'demandFactorPercent' | 'loadManagedZero'>
+): number {
+  if (load.loadManagedZero) {
+    return 0;
+  }
   const factor = load.demandFactorPercent;
   if (typeof factor !== 'number' || !Number.isFinite(factor)) {
     return 100;
@@ -8,8 +14,23 @@ export function effectiveDemandFactorPercent(load: Pick<LoadEntry, 'demandFactor
   return Math.max(0, Math.min(200, factor));
 }
 
-export function effectiveLoadAmps(load: Pick<LoadEntry, 'amps' | 'demandFactorPercent'>): number {
-  return load.amps * (effectiveDemandFactorPercent(load) / 100);
+export function signedLoadBaseAmps(load: Pick<LoadEntry, 'amps' | 'loadType'>): number {
+  if (!Number.isFinite(load.amps)) {
+    return 0;
+  }
+  if (isRemovalLoadType(load.loadType)) {
+    return -Math.abs(load.amps);
+  }
+  return load.amps;
+}
+
+export function effectiveLoadAmps(
+  load: Pick<LoadEntry, 'amps' | 'loadType' | 'demandFactorPercent' | 'loadManagedZero'>
+): number {
+  if (load.loadManagedZero) {
+    return 0;
+  }
+  return signedLoadBaseAmps(load) * (effectiveDemandFactorPercent(load) / 100);
 }
 
 export function diversifiedLoad(loads: LoadEntry[]): number {
@@ -41,7 +62,8 @@ export function computePanelSummary(inputs: PanelInputs, demandAmps: number): Pa
   const adjustedExistingAmps = rawExistingAmps * (effectiveAdjustmentPercent / 100);
   const evaluatedExistingAmps = Math.max(adjustedExistingAmps, demandAmps);
   const proposedLoadsAmps = diversifiedLoad(inputs.newLoads);
-  const totalAugmentedAmps = evaluatedExistingAmps + proposedLoadsAmps;
+  // Clamp total augmented service demand at 0 A so removed-load credits cannot produce negative service demand.
+  const totalAugmentedAmps = Math.max(0, evaluatedExistingAmps + proposedLoadsAmps);
   const limitingBreakerAmps = Math.min(inputs.mainBreaker, inputs.serviceRating);
   const effectiveBreakerPercent = inputs.breakerLoadingEnabled ? inputs.breakerLoadingPercent : 100;
   const effectiveCapacityAmps = limitingBreakerAmps * (effectiveBreakerPercent / 100);
@@ -73,7 +95,9 @@ export function computePanelSummary(inputs: PanelInputs, demandAmps: number): Pa
       name: load.name,
       amps: load.amps,
       continuous: load.continuous,
+      loadType: load.loadType,
       demandFactorPercent: effectiveDemandFactorPercent(load),
+      loadManagedZero: Boolean(load.loadManagedZero),
       notes: load.notes
     }))
   };

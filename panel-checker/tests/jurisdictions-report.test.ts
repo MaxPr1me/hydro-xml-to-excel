@@ -9,7 +9,14 @@ import {
   JURISDICTIONS,
   resolveJurisdictionDefaults
 } from '../src/lib/jurisdictions.js';
-import { computePanelSummary, effectiveLoadAmps } from '../src/lib/calc.js';
+import { computePanelSummary, effectiveDemandFactorPercent, effectiveLoadAmps } from '../src/lib/calc.js';
+import {
+  getLoadTypePreset,
+  getZeroControlCopy,
+  hasVerifiedGeneralEmsRule,
+  LOAD_TYPE_ORDER,
+  LOAD_TYPE_PRESETS
+} from '../src/lib/loadRules.js';
 import { buildEngineeringReportModel } from '../src/lib/reportModel.js';
 import { buildEngineeringPdfBytes, encodePdfTextString } from '../src/lib/pdfReport.js';
 import { toIntervalDatum } from '../src/lib/units.js';
@@ -364,5 +371,152 @@ describe('fillable AcroForm PDF report integrity and methodology locking', () =>
         assert.strictEqual(typeof frObj[key], typeof enObj[key], `Missing/mismatched FR key ${section}.${key}`);
       }
     }
+  });
+});
+
+describe('structured proposed load types, EVEMS/EMS zero-control, and removed-load credits', () => {
+  const analysis: AnalysisState = { source: 'file', data: hourlyYear, mode: 'flexible', sourceFormat: 'xml' };
+
+  it('provides distinct bilingual presets including separate supplementary heat and backup heat options', () => {
+    assert.ok(LOAD_TYPE_ORDER.includes('heat-pump'));
+    assert.ok(LOAD_TYPE_ORDER.includes('supplementary-heat'));
+    assert.ok(LOAD_TYPE_ORDER.includes('backup-heat'));
+    assert.ok(LOAD_TYPE_ORDER.includes('ev-charger'));
+    assert.ok(LOAD_TYPE_ORDER.includes('removed-baseboards'));
+    assert.notStrictEqual(
+      LOAD_TYPE_PRESETS['supplementary-heat'].label.en,
+      LOAD_TYPE_PRESETS['backup-heat'].label.en
+    );
+    assert.notStrictEqual(
+      LOAD_TYPE_PRESETS['supplementary-heat'].label.fr,
+      LOAD_TYPE_PRESETS['backup-heat'].label.fr
+    );
+
+    for (const id of LOAD_TYPE_ORDER) {
+      const preset = getLoadTypePreset(id);
+      assert.ok(preset.label.en.length > 0 && preset.label.fr.length > 0, id);
+      assert.ok(preset.defaultName.en.length > 0 && preset.defaultName.fr.length > 0, id);
+      assert.ok(preset.inputPrompt.en.length > 0 && preset.inputPrompt.fr.length > 0, id);
+      assert.ok(preset.ruleGuidance.en.length > 0 && preset.ruleGuidance.fr.length > 0, id);
+      const onNote = preset.defaultNote('ON');
+      assert.ok(onNote.en.length > 0 && onNote.fr.length > 0, id);
+    }
+
+    assert.strictEqual(LOAD_TYPE_PRESETS['heat-pump'].defaultDemandFactorPercent, 100);
+    assert.ok(LOAD_TYPE_PRESETS['heat-pump'].inputPrompt.en.includes('MCA'));
+    assert.ok(LOAD_TYPE_PRESETS['heat-pump'].defaultNote('ON').en.includes('ESA 8-3-16'));
+  });
+
+  it('reduces EVSE / EMS / interlocked loads to 0 A while preserving nameplate amps and jurisdiction-aware verification', () => {
+    assert.strictEqual(hasVerifiedGeneralEmsRule('ON'), true);
+    assert.strictEqual(hasVerifiedGeneralEmsRule('BC'), false);
+    assert.strictEqual(hasVerifiedGeneralEmsRule('NS'), false);
+
+    // EVSE EVEMS is verified in ON, BC, NS, and CEC
+    assert.strictEqual(getZeroControlCopy('ev-charger', 'ON')?.requiresAhjConfirmation, false);
+    assert.strictEqual(getZeroControlCopy('ev-charger', 'BC')?.requiresAhjConfirmation, false);
+    assert.strictEqual(getZeroControlCopy('ev-charger', 'CEC')?.requiresAhjConfirmation, false);
+
+    // Non-EV general EMS is verified in ON (OESC 2024 8-106 11) & 8-500) and requires AHJ confirmation elsewhere
+    assert.strictEqual(getZeroControlCopy('hot-tub-pool', 'ON')?.requiresAhjConfirmation, false);
+    assert.strictEqual(getZeroControlCopy('hot-tub-pool', 'BC')?.requiresAhjConfirmation, true);
+    assert.strictEqual(getZeroControlCopy('hot-tub-pool', 'NS')?.requiresAhjConfirmation, true);
+
+    const managedEv = {
+      id: 'ev1',
+      loadType: 'ev-charger' as const,
+      name: 'EV Charger (EVSE)',
+      amps: 48,
+      continuous: true,
+      demandFactorPercent: 100,
+      loadManagedZero: true,
+      notes: 'OESC 8-200 1)a)vi)'
+    };
+    const interlockedBackup = {
+      id: 'bk1',
+      loadType: 'backup-heat' as const,
+      name: 'Backup electric heat',
+      amps: 25,
+      continuous: true,
+      demandFactorPercent: 100,
+      loadManagedZero: true,
+      notes: 'OESC 8-106 2)'
+    };
+    assert.strictEqual(effectiveDemandFactorPercent(managedEv), 0);
+    assert.strictEqual(effectiveLoadAmps(managedEv), 0);
+    assert.strictEqual(effectiveLoadAmps(interlockedBackup), 0);
+
+    // 40 * 1.25 = 50 A existing + 25 A HP + 0 A EVEMS + 0 A interlocked backup = 75 A -> margin 25 A
+    const inputs: PanelInputs = {
+      ...baseInputs('ON'),
+      newLoads: [
+        { id: 'hp1', loadType: 'heat-pump', name: 'Heat pump (MCA)', amps: 25, continuous: true, demandFactorPercent: 100 },
+        managedEv,
+        interlockedBackup
+      ]
+    };
+    const model = buildEngineeringReportModel({ analysis, jurisdictionId: 'ON', inputs, lang: 'en' });
+    assert.strictEqual(model.summary.proposedLoadsAmps, 25);
+    assert.strictEqual(model.summary.totalAugmentedAmps, 75);
+    assert.strictEqual(model.summary.availableMarginAmps, 25);
+    const evRow = model.loadRows.find((r) => r.name === 'EV Charger (EVSE)');
+    assert.ok(evRow);
+    assert.strictEqual(evRow.demandFactorPercent, 0);
+    assert.strictEqual(evRow.effectiveAmps, 0);
+    assert.ok(evRow.notes.includes('48.0 A'));
+    assert.ok(evRow.notes.includes('8-106 11)'));
+    assert.ok(model.verificationItems.some((v) => v.includes('8-500')));
+
+    // Verify PDF compiles cleanly with 0 A EVEMS row (parentheses are escaped in PDF literal strings)
+    const pdfStr = Buffer.from(buildEngineeringPdfBytes(model)).toString('latin1');
+    assert.ok(pdfStr.includes('EV Charger \\(EVSE\\)'));
+    assert.ok(pdfStr.includes('48.0 A'));
+  });
+
+  it('deducts removed electric baseboards as negative amps, clamps total >= 0, and surfaces AHJ verification', () => {
+    const removedPos = {
+      id: 'rem1',
+      loadType: 'removed-baseboards' as const,
+      name: 'Removed electric baseboards',
+      amps: 20, // entered as positive magnitude -> auto-deducted as -20 A
+      continuous: false,
+      demandFactorPercent: 100
+    };
+    const removedNeg = { ...removedPos, amps: -20 };
+    assert.strictEqual(effectiveLoadAmps(removedPos), -20);
+    assert.strictEqual(effectiveLoadAmps(removedNeg), -20);
+
+    // 40 * 1.25 = 50 A existing + 30 A HP - 20 A removed baseboards = 60 A -> margin +40 A
+    const inputs: PanelInputs = {
+      ...baseInputs('BC'),
+      newLoads: [
+        { id: 'hp', loadType: 'heat-pump', name: 'Heat pump (MCA)', amps: 30, continuous: true, demandFactorPercent: 100 },
+        removedPos
+      ]
+    };
+    const model = buildEngineeringReportModel({ analysis, jurisdictionId: 'BC', inputs, lang: 'en' });
+    assert.strictEqual(model.summary.proposedLoadsAmps, 10);
+    assert.strictEqual(model.summary.totalAugmentedAmps, 60);
+    assert.strictEqual(model.summary.availableMarginAmps, 40);
+    assert.ok(model.verificationItems.some((v) => v.includes('Removed-load credits')));
+
+    const remRow = model.loadRows.find((r) => r.name === 'Removed electric baseboards');
+    assert.ok(remRow);
+    assert.strictEqual(remRow.effectiveAmps, -20);
+    assert.ok(remRow.effectiveKw < 0);
+
+    // Oversized removal credit clamps totalAugmentedAmps at 0 A (never negative total service demand)
+    const clamped = computePanelSummary(
+      { ...baseInputs('BC'), newLoads: [{ ...removedPos, amps: 120 }] },
+      40
+    );
+    assert.strictEqual(clamped.totalAugmentedAmps, 0);
+    assert.strictEqual(clamped.availableMarginAmps, 100);
+
+    // French report with removed baseboards also includes French AHJ verification note
+    const frModel = buildEngineeringReportModel({ analysis, jurisdictionId: 'QC', inputs, lang: 'fr' });
+    assert.ok(frModel.verificationItems.some((v) => v.includes('Crédits de charges retirées')));
+    const frPdf = Buffer.from(buildEngineeringPdfBytes(frModel)).toString('latin1');
+    assert.ok(frPdf.includes('-20.0'));
   });
 });

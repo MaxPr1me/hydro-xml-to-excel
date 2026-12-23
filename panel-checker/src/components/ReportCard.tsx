@@ -148,10 +148,18 @@ export default function ReportCard({
                 <li key={`${load.name}-${index}`} className="flex flex-wrap items-center justify-between gap-2">
                   <span>
                     {load.name?.trim() || copy.report.loadFallback}
-                    {df !== 100 ? <span className="ml-1.5 text-xs text-slate-500">({df}%)</span> : null}
+                    {load.loadManagedZero ? (
+                      <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-800">
+                        {copy.calculator.zeroManagedBadge}
+                      </span>
+                    ) : df !== 100 ? (
+                      <span className="ml-1.5 text-xs text-slate-500">({df}%)</span>
+                    ) : null}
                     {load.notes?.trim() ? <span className="ml-2 text-xs text-slate-500">— {load.notes.trim()}</span> : null}
                   </span>
-                  <span className="font-semibold text-slate-900">{eff.toFixed(1)} A</span>
+                  <span className={`font-semibold ${eff < 0 ? 'text-amber-800' : 'text-slate-900'}`}>
+                    {eff.toFixed(1)} A
+                  </span>
                 </li>
               );
             })}

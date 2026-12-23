@@ -777,25 +777,25 @@ function drawTableHeader(page: PageCanvas, topY: number, labels: PdfLabels): num
   page.rect(MARGIN_X, topY, CONTENT_WIDTH, rowH, { fill: COLOR_NAVY });
   const baseline = topY + 11;
   page.text(labels.colContribution, MARGIN_X + 5, baseline, { size: 7.4, font: 'F2', color: COLOR_WHITE });
-  page.text(labels.colDemandFactor, MARGIN_X + 272, baseline, {
+  page.text(labels.colDemandFactor, MARGIN_X + 258, baseline, {
     size: 7.4,
     font: 'F2',
     color: COLOR_WHITE,
     align: 'right'
   });
-  page.text(labels.colKw, MARGIN_X + 332, baseline, {
+  page.text(labels.colKw, MARGIN_X + 314, baseline, {
     size: 7.4,
     font: 'F2',
     color: COLOR_WHITE,
     align: 'right'
   });
-  page.text(labels.colAmps, MARGIN_X + 392, baseline, {
+  page.text(labels.colAmps, MARGIN_X + 368, baseline, {
     size: 7.4,
     font: 'F2',
     color: COLOR_WHITE,
     align: 'right'
   });
-  page.text(labels.colNotes, MARGIN_X + 400, baseline, { size: 7.4, font: 'F2', color: COLOR_WHITE });
+  page.text(labels.colNotes, MARGIN_X + 376, baseline, { size: 7.4, font: 'F2', color: COLOR_WHITE });
   return topY + rowH;
 }
 
@@ -810,26 +810,26 @@ function drawLoadRow(page: PageCanvas, row: LoadTableRow, topY: number, shaded: 
   });
   const baseline = topY + 10.2;
   const font: FontKey = row.kind === 'historical' ? 'F2' : 'F1';
-  page.text(row.name, MARGIN_X + 5, baseline, { size: 7.6, font, color: COLOR_TEXT, maxWidth: 205 });
-  page.text(`${row.demandFactorPercent.toFixed(0)}%`, MARGIN_X + 272, baseline, {
+  page.text(row.name, MARGIN_X + 5, baseline, { size: 7.6, font, color: COLOR_TEXT, maxWidth: 196 });
+  page.text(`${row.demandFactorPercent.toFixed(0)}%`, MARGIN_X + 258, baseline, {
     size: 7.6,
     font: 'F1',
     color: COLOR_TEXT,
     align: 'right'
   });
-  page.text(row.effectiveKw.toFixed(2), MARGIN_X + 332, baseline, {
+  page.text(row.effectiveKw.toFixed(2), MARGIN_X + 314, baseline, {
     size: 7.6,
     font,
     color: COLOR_TEXT,
     align: 'right'
   });
-  page.text(row.effectiveAmps.toFixed(1), MARGIN_X + 392, baseline, {
+  page.text(row.effectiveAmps.toFixed(1), MARGIN_X + 368, baseline, {
     size: 7.6,
     font,
     color: COLOR_TEXT,
     align: 'right'
   });
-  page.text(row.notes, MARGIN_X + 400, baseline, { size: 7.1, font: 'F1', color: COLOR_MUTED, maxWidth: 136 });
+  page.text(row.notes, MARGIN_X + 376, baseline, { size: 7.1, font: 'F1', color: COLOR_MUTED, maxWidth: 160 });
   return topY + rowH;
 }
 
@@ -839,15 +839,15 @@ function drawTotalRow(page: PageCanvas, model: EngineeringReportModel, labels: P
   page.line(MARGIN_X, topY, MARGIN_X + CONTENT_WIDTH, topY, { stroke: COLOR_NAVY, lineWidth: 0.9 });
   page.line(MARGIN_X, topY + rowH, MARGIN_X + CONTENT_WIDTH, topY + rowH, { stroke: COLOR_NAVY, lineWidth: 0.9 });
   const baseline = topY + 11.6;
-  page.text(labels.totalRowLabel, MARGIN_X + 5, baseline, { size: 7.9, font: 'F2', color: COLOR_NAVY, maxWidth: 205 });
-  page.text('—', MARGIN_X + 272, baseline, { size: 7.9, font: 'F1', color: COLOR_MUTED, align: 'right' });
-  page.text(model.summary.totalAugmentedKw.toFixed(2), MARGIN_X + 332, baseline, {
+  page.text(labels.totalRowLabel, MARGIN_X + 5, baseline, { size: 7.9, font: 'F2', color: COLOR_NAVY, maxWidth: 196 });
+  page.text('—', MARGIN_X + 258, baseline, { size: 7.9, font: 'F1', color: COLOR_MUTED, align: 'right' });
+  page.text(model.summary.totalAugmentedKw.toFixed(2), MARGIN_X + 314, baseline, {
     size: 7.9,
     font: 'F2',
     color: COLOR_NAVY,
     align: 'right'
   });
-  page.text(model.summary.totalAugmentedAmps.toFixed(1), MARGIN_X + 392, baseline, {
+  page.text(model.summary.totalAugmentedAmps.toFixed(1), MARGIN_X + 368, baseline, {
     size: 7.9,
     font: 'F2',
     color: COLOR_NAVY,
@@ -857,7 +857,7 @@ function drawTotalRow(page: PageCanvas, model: EngineeringReportModel, labels: P
     model.lang === 'fr'
       ? `c. ${model.summary.effectiveCapacityAmps.toFixed(1)} A évalués`
       : `vs. ${model.summary.effectiveCapacityAmps.toFixed(1)} A evaluated`;
-  page.text(capNote, MARGIN_X + 400, baseline, { size: 7.2, font: 'F2', color: COLOR_NAVY, maxWidth: 136 });
+  page.text(capNote, MARGIN_X + 376, baseline, { size: 7.2, font: 'F2', color: COLOR_NAVY, maxWidth: 160 });
   return topY + rowH;
 }
 

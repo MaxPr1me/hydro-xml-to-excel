@@ -65,13 +65,36 @@ export interface DemandStats {
   end: Date;
 }
 
+export type ProposedLoadType =
+  | 'heat-pump'
+  | 'supplementary-heat'
+  | 'backup-heat'
+  | 'ev-charger'
+  | 'removed-baseboards'
+  | 'electric-space-heating'
+  | 'hot-tub-pool'
+  | 'water-heater'
+  | 'electric-range'
+  | 'dryer-appliance'
+  | 'air-conditioner'
+  | 'removed-other'
+  | 'custom';
+
 export interface LoadEntry {
   id: string;
   name: string;
   amps: number;
   continuous: boolean;
+  /** Structured residential load category driving code guidance and defaults. */
+  loadType?: ProposedLoadType;
   /** Optional demand factor percentage applied to the load nameplate amps (defaults to 100%). */
   demandFactorPercent?: number;
+  /**
+   * When true, the load is controlled by a compliant EVEMS / Energy Management System
+   * (CEC/OESC Rule 8-106 11) & Rule 8-500) or non-coincident interlock (Rule 8-106 2)/3)),
+   * setting its service-calculation contribution to 0 A while retaining nameplate amps for documentation.
+   */
+  loadManagedZero?: boolean;
   /** Optional engineering or code reference note (e.g., "CEC 8-200 1)a)v)"). */
   notes?: string;
 }
@@ -94,7 +117,9 @@ export interface PanelVerdict {
   availableMargin: number;
   status: 'OK' | 'Upgrade';
   message: string;
-  proposedLoads: Array<Pick<LoadEntry, 'name' | 'amps' | 'continuous' | 'demandFactorPercent' | 'notes'>>;
+  proposedLoads: Array<
+    Pick<LoadEntry, 'name' | 'amps' | 'continuous' | 'loadType' | 'demandFactorPercent' | 'loadManagedZero' | 'notes'>
+  >;
 }
 
 export interface ReportAdminPrefill {

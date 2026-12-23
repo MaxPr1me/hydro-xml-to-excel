@@ -4,6 +4,7 @@ import {
   computePanelSummary,
   diversifiedLoad,
   effectiveDemandFactorPercent,
+  effectiveLoadAmps,
   provenDemandAmps,
   type PanelCalculationSummary
 } from '../lib/calc';
@@ -12,7 +13,17 @@ import {
   isUsingDefaultAssumptions,
   resolveJurisdictionDefaults
 } from '../lib/jurisdictions';
-import { AnalysisState, JurisdictionId, LoadEntry, PanelInputs, PanelVerdict } from '../types';
+import {
+  DEFAULT_PROPOSED_LOAD_TYPE,
+  getLoadTypePreset,
+  getZeroControlCopy,
+  isDefaultPresetName,
+  isDefaultPresetNote,
+  isRemovalLoadType,
+  LOAD_TYPE_ORDER,
+  LOAD_TYPE_PRESETS
+} from '../lib/loadRules';
+import { AnalysisState, JurisdictionId, LoadEntry, PanelInputs, PanelVerdict, ProposedLoadType } from '../types';
 import InfoBubble from './InfoBubble';
 import { relabelDefault, useI18n } from '../content/i18n';
 import { trackAnalysisResult } from '../analytics';
@@ -130,7 +141,7 @@ export default function PanelCalculator({
 
   useEffect(() => {
     setInputs((prev) => {
-      const relabel = (items: LoadEntry[]) => {
+      const relabelExisting = (items: LoadEntry[]) => {
         let changed = false;
         const next = items.map((item) => {
           const name = relabelDefault(item.name, lang);
@@ -140,11 +151,31 @@ export default function PanelCalculator({
         });
         return changed ? next : items;
       };
-      const existingLoads = relabel(prev.existingLoads);
-      const newLoads = relabel(prev.newLoads);
-      return existingLoads === prev.existingLoads && newLoads === prev.newLoads ? prev : { ...prev, existingLoads, newLoads };
+      const relabelProposed = (items: LoadEntry[]) => {
+        let changed = false;
+        const next = items.map((item) => {
+          const preset = item.loadType ? getLoadTypePreset(item.loadType) : null;
+          const nextName =
+            preset && isDefaultPresetName(item.name)
+              ? preset.defaultName[lang]
+              : relabelDefault(item.name, lang);
+          const nextNotes =
+            preset && isDefaultPresetNote(item.notes)
+              ? preset.defaultNote(jurisdictionId)[lang]
+              : item.notes;
+          if (nextName === item.name && nextNotes === item.notes) return item;
+          changed = true;
+          return { ...item, name: nextName, notes: nextNotes };
+        });
+        return changed ? next : items;
+      };
+      const existingLoads = relabelExisting(prev.existingLoads);
+      const newLoads = relabelProposed(prev.newLoads);
+      return existingLoads === prev.existingLoads && newLoads === prev.newLoads
+        ? prev
+        : { ...prev, existingLoads, newLoads };
     });
-  }, [lang]);
+  }, [lang, jurisdictionId]);
 
   const summary = useMemo<PanelCalculationSummary>(() => computePanelSummary(inputs, baseline), [inputs, baseline]);
   const verdict = summary.verdict;
@@ -194,20 +225,41 @@ export default function PanelCalculator({
   }, [analysis, baseline, inputs.existingLoads, inputs.mainBreaker, jurisdictionId, manualMode, verdict]);
 
   const addLoad = (list: 'existingLoads' | 'newLoads') => {
-    setInputs((prev) => ({
-      ...prev,
-      [list]: [
-        ...prev[list],
-        {
-          id: uuid(),
-          name: list === 'newLoads' ? copy.calculator.proposedLoads : copy.report.loadFallback,
-          amps: 10,
-          continuous: false,
-          demandFactorPercent: 100,
-          notes: ''
-        }
-      ]
-    }));
+    setInputs((prev) => {
+      if (list === 'newLoads') {
+        const preset = getLoadTypePreset(DEFAULT_PROPOSED_LOAD_TYPE);
+        return {
+          ...prev,
+          newLoads: [
+            ...prev.newLoads,
+            {
+              id: uuid(),
+              loadType: preset.id,
+              name: preset.defaultName[lang],
+              amps: preset.defaultAmps,
+              continuous: preset.continuous,
+              demandFactorPercent: preset.defaultDemandFactorPercent,
+              loadManagedZero: false,
+              notes: preset.defaultNote(jurisdictionId)[lang]
+            }
+          ]
+        };
+      }
+      return {
+        ...prev,
+        existingLoads: [
+          ...prev.existingLoads,
+          {
+            id: uuid(),
+            name: copy.report.loadFallback,
+            amps: 10,
+            continuous: false,
+            demandFactorPercent: 100,
+            notes: ''
+          }
+        ]
+      };
+    });
   };
 
   const updateLoad = (list: 'existingLoads' | 'newLoads', id: string, value: Partial<LoadEntry>) => {
@@ -363,7 +415,7 @@ export default function PanelCalculator({
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <LoadList
           title={jurisdiction.terminology.existingDemandLabel[lang]}
           items={inputs.existingLoads}
@@ -416,6 +468,7 @@ export default function PanelCalculator({
         <LoadList
           title={copy.calculator.proposedLoads}
           items={inputs.newLoads}
+          jurisdictionId={jurisdictionId}
           onAdd={() => addLoad('newLoads')}
           onChange={(id, value) => updateLoad('newLoads', id, value)}
           onRemove={(id) => removeLoad('newLoads', id)}
@@ -455,6 +508,7 @@ export default function PanelCalculator({
 interface ListProps {
   title: string;
   items: LoadEntry[];
+  jurisdictionId?: JurisdictionId;
   onAdd?: () => void;
   onRemove: (id: string) => void;
   onChange: (id: string, value: Partial<LoadEntry>) => void;
@@ -468,6 +522,7 @@ interface ListProps {
 function LoadList({
   title,
   items,
+  jurisdictionId = 'CEC',
   onAdd,
   onRemove,
   onChange,
@@ -477,7 +532,7 @@ function LoadList({
   headerExtras,
   footerText
 }: ListProps) {
-  const { copy } = useI18n();
+  const { lang, copy } = useI18n();
   const [draftAmpValues, setDraftAmpValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -485,18 +540,42 @@ function LoadList({
       const next: Record<string, string> = {};
       items.forEach((item) => {
         const currentDraft = prev[item.id];
+        const expectedValue = isRemovalLoadType(item.loadType) ? Math.abs(item.amps) : item.amps;
         if (
           currentDraft !== undefined &&
-          ((currentDraft === '' && item.amps === 0) || Number(currentDraft) === item.amps)
+          (((currentDraft === '' || currentDraft === '-') && expectedValue === 0) ||
+            Number(currentDraft) === expectedValue)
         ) {
           next[item.id] = currentDraft;
         } else {
-          next[item.id] = item.amps.toString();
+          next[item.id] = expectedValue.toString();
         }
       });
       return next;
     });
   }, [items]);
+
+  const handleLoadTypeChange = (item: LoadEntry, nextType: ProposedLoadType) => {
+    const preset = getLoadTypePreset(nextType);
+    const patch: Partial<LoadEntry> = {
+      loadType: nextType,
+      demandFactorPercent: preset.defaultDemandFactorPercent,
+      continuous: preset.continuous,
+      loadManagedZero: false
+    };
+    if (isDefaultPresetName(item.name)) {
+      patch.name = preset.defaultName[lang];
+    }
+    if (isDefaultPresetNote(item.notes)) {
+      patch.notes = preset.defaultNote(jurisdictionId)[lang];
+    }
+    if (preset.isRemoval) {
+      patch.amps = Math.abs(item.amps || preset.defaultAmps);
+    } else if (item.amps < 0) {
+      patch.amps = Math.abs(item.amps);
+    }
+    onChange(item.id, patch);
+  };
 
   return (
     <div className="space-y-3">
@@ -508,7 +587,7 @@ function LoadList({
         {onAdd && (
           <button
             type="button"
-            className="rounded-full border border-brand-600 px-3 py-1 text-xs font-semibold text-brand-700"
+            className="rounded-full border border-brand-600 px-3 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50"
             onClick={onAdd}
           >
             {copy.calculator.addLoad}
@@ -516,80 +595,236 @@ function LoadList({
         )}
       </div>
 
-      <div className="space-y-2">
-        {items.map((item, index) => (
-          <div key={item.id} className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
-            <div className="grid gap-2 sm:grid-cols-[1fr,104px,72px] sm:items-center">
-              <input
-                className="rounded-lg border border-slate-200 px-3 py-2"
-                aria-label={copy.calculator.loadNameLabel}
-                value={item.name}
-                onChange={(event) => onChange(item.id, { name: event.target.value })}
-                placeholder={copy.calculator.loadPlaceholder}
-              />
-              <div className="flex items-center gap-1">
-                <input
-                  type="number"
-                  min={0}
-                  step="0.1"
-                  aria-label={copy.calculator.loadAmpsLabel}
-                  className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-right"
-                  value={draftAmpValues[item.id] ?? item.amps.toString()}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setDraftAmpValues((prev) => ({ ...prev, [item.id]: value }));
-                    if (value === '') {
-                      onChange(item.id, { amps: 0 });
-                      return;
-                    }
-                    const parsed = Number(value);
-                    if (Number.isFinite(parsed)) {
-                      onChange(item.id, { amps: Math.max(0, parsed) });
-                    }
-                  }}
-                />
-                <span className="text-xs font-medium text-slate-500">A</span>
-              </div>
-              <button
-                type="button"
-                className={`text-xs font-medium text-rose-600 hover:underline ${lockFirst && index === 0 ? 'pointer-events-none opacity-20' : ''}`}
-                onClick={() => onRemove(item.id)}
-                disabled={lockFirst && index === 0}
-              >
-                {copy.calculator.remove}
-              </button>
-            </div>
-            {showAdvancedFields && (
-              <div className="grid gap-2 sm:grid-cols-[136px,1fr] sm:items-center">
-                <label className="flex items-center gap-1.5 text-xs text-slate-600">
-                  <span className="whitespace-nowrap">{copy.calculator.demandFactorLabel}</span>
+      <div className="space-y-3">
+        {items.map((item, index) => {
+          if (!showAdvancedFields) {
+            return (
+              <div key={item.id} className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
+                <div className="grid gap-2 sm:grid-cols-[1fr,104px,72px] sm:items-center">
                   <input
-                    type="number"
-                    min={0}
-                    max={200}
-                    aria-label={copy.calculator.demandFactorLabel}
-                    className="w-16 rounded-md border border-slate-200 px-2 py-1 text-right text-slate-800"
-                    value={effectiveDemandFactorPercent(item)}
-                    onChange={(event) => {
-                      const parsed = Number(event.target.value);
-                      if (Number.isFinite(parsed)) {
-                        onChange(item.id, { demandFactorPercent: Math.max(0, Math.min(200, parsed)) });
-                      }
-                    }}
+                    className="min-w-0 rounded-lg border border-slate-200 px-3 py-2"
+                    aria-label={copy.calculator.loadNameLabel}
+                    value={item.name}
+                    onChange={(event) => onChange(item.id, { name: event.target.value })}
+                    placeholder={copy.calculator.loadPlaceholder}
+                  />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      aria-label={copy.calculator.loadAmpsLabel}
+                      className="w-full min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-right"
+                      value={draftAmpValues[item.id] ?? item.amps.toString()}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setDraftAmpValues((prev) => ({ ...prev, [item.id]: value }));
+                        if (value === '') {
+                          onChange(item.id, { amps: 0 });
+                          return;
+                        }
+                        const parsed = Number(value);
+                        if (Number.isFinite(parsed)) {
+                          onChange(item.id, { amps: Math.max(0, parsed) });
+                        }
+                      }}
+                    />
+                    <span className="text-xs font-medium text-slate-500">A</span>
+                  </div>
+                  <button
+                    type="button"
+                    className={`text-xs font-medium text-rose-600 hover:underline ${lockFirst && index === 0 ? 'pointer-events-none opacity-20' : ''}`}
+                    onClick={() => onRemove(item.id)}
+                    disabled={lockFirst && index === 0}
+                  >
+                    {copy.calculator.remove}
+                  </button>
+                </div>
+              </div>
+            );
+          }
+
+          const loadType: ProposedLoadType = item.loadType ?? 'custom';
+          const preset = getLoadTypePreset(loadType);
+          const isRemoval = preset.isRemoval;
+          const zeroControl = getZeroControlCopy(loadType, jurisdictionId);
+          const effAmps = effectiveLoadAmps(item);
+          const effDf = effectiveDemandFactorPercent(item);
+          const isNegativeEffective = effAmps < 0;
+
+          return (
+            <div
+              key={item.id}
+              className={`space-y-3 rounded-xl border p-3.5 text-sm ${
+                isRemoval
+                  ? 'border-amber-300 bg-amber-50/30'
+                  : item.loadManagedZero
+                    ? 'border-emerald-200 bg-emerald-50/30'
+                    : 'border-slate-200 bg-white'
+              }`}
+            >
+              {/* Row 1: Structured load type selector + Remove button */}
+              <div className="flex items-end justify-between gap-3">
+                <label className="min-w-0 flex-1 text-xs font-medium text-slate-600">
+                  <span className="block">{copy.calculator.loadTypeLabel}</span>
+                  <select
+                    aria-label={copy.calculator.loadTypeLabel}
+                    value={loadType}
+                    onChange={(event) => handleLoadTypeChange(item, event.target.value as ProposedLoadType)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-medium text-slate-900"
+                  >
+                    {LOAD_TYPE_ORDER.map((id) => (
+                      <option key={id} value={id}>
+                        {LOAD_TYPE_PRESETS[id].label[lang]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="shrink-0 pb-2 text-xs font-semibold text-rose-600 hover:underline"
+                  onClick={() => onRemove(item.id)}
+                >
+                  {copy.calculator.remove}
+                </button>
+              </div>
+
+              {/* Row 2: Load name + Amperage (supports negative credits) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                <label className="text-xs font-medium text-slate-600 sm:col-span-7">
+                  <span className="block">{copy.calculator.loadNameLabel}</span>
+                  <input
+                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+                    aria-label={copy.calculator.loadNameLabel}
+                    value={item.name}
+                    onChange={(event) => onChange(item.id, { name: event.target.value })}
+                    placeholder={copy.calculator.loadPlaceholder}
                   />
                 </label>
-                <input
-                  type="text"
-                  aria-label={copy.calculator.loadNotesLabel}
-                  placeholder={copy.calculator.loadNotesPlaceholder}
-                  value={item.notes ?? ''}
-                  onChange={(event) => onChange(item.id, { notes: event.target.value })}
-                  className="rounded-md border border-slate-200 px-2.5 py-1 text-xs text-slate-700"
-                />
+
+                <label className="text-xs font-medium text-slate-600 sm:col-span-5">
+                  <span className="block">
+                    {isRemoval ? copy.calculator.removedAmpsLabel : copy.calculator.loadAmpsLabel}
+                  </span>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    {isRemoval && (
+                      <span
+                        aria-hidden
+                        className="inline-flex h-9 items-center rounded-lg border border-amber-300 bg-amber-100 px-2 text-sm font-bold text-amber-900"
+                      >
+                        −
+                      </span>
+                    )}
+                    <input
+                      type="number"
+                      min={isRemoval ? 0 : loadType === 'custom' ? undefined : 0}
+                      step="0.1"
+                      aria-label={isRemoval ? copy.calculator.removedAmpsLabel : copy.calculator.loadAmpsLabel}
+                      className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-right text-sm text-slate-900"
+                      value={draftAmpValues[item.id] ?? (isRemoval ? Math.abs(item.amps) : item.amps).toString()}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setDraftAmpValues((prev) => ({ ...prev, [item.id]: value }));
+                        if (value === '' || value === '-') {
+                          onChange(item.id, { amps: 0 });
+                          return;
+                        }
+                        const parsed = Number(value);
+                        if (Number.isFinite(parsed)) {
+                          const normalized = isRemoval
+                            ? Math.abs(parsed)
+                            : loadType === 'custom'
+                              ? parsed
+                              : Math.max(0, parsed);
+                          onChange(item.id, { amps: normalized });
+                        }
+                      }}
+                    />
+                    <span className="shrink-0 text-xs font-semibold text-slate-500">A</span>
+                  </div>
+                </label>
               </div>
-            )}
-          </div>
-        ))}
+
+              {/* Row 3: Stacked Demand Factor (%) + Code/Basis Notes (guaranteed zero overlap in EN & FR) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+                <label className="text-xs font-medium text-slate-600 sm:col-span-5">
+                  <span className="block">{copy.calculator.demandFactorLabel}</span>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={200}
+                      disabled={Boolean(item.loadManagedZero)}
+                      aria-label={copy.calculator.demandFactorLabel}
+                      className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-right text-sm text-slate-800 disabled:bg-slate-100 disabled:text-slate-500"
+                      value={effDf}
+                      onChange={(event) => {
+                        const parsed = Number(event.target.value);
+                        if (Number.isFinite(parsed)) {
+                          onChange(item.id, { demandFactorPercent: Math.max(0, Math.min(200, parsed)) });
+                        }
+                      }}
+                    />
+                    <span className="shrink-0 text-xs font-semibold text-slate-500">%</span>
+                  </div>
+                </label>
+
+                <label className="text-xs font-medium text-slate-600 sm:col-span-7">
+                  <span className="block">{copy.calculator.loadNotesLabel}</span>
+                  <input
+                    type="text"
+                    aria-label={copy.calculator.loadNotesLabel}
+                    placeholder={copy.calculator.loadNotesPlaceholder}
+                    value={item.notes ?? ''}
+                    onChange={(event) => onChange(item.id, { notes: event.target.value })}
+                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                  />
+                </label>
+              </div>
+
+              {/* Row 4: Jurisdiction-aware EVEMS / EMS / Interlock checkbox (sets contribution to 0 A) */}
+              {zeroControl && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600"
+                    checked={Boolean(item.loadManagedZero)}
+                    onChange={(event) => onChange(item.id, { loadManagedZero: event.target.checked })}
+                  />
+                  <span>{zeroControl.checkboxLabel[lang]}</span>
+                </label>
+              )}
+
+              {/* Row 5: Calculated contribution + concise code rule guidance */}
+              <div className="space-y-1.5 border-t border-slate-100 pt-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-slate-600">{preset.inputPrompt[lang]}</span>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 font-semibold ${
+                      item.loadManagedZero
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : isNegativeEffective
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-slate-100 text-slate-800'
+                    }`}
+                  >
+                    {copy.calculator.effectiveContribution}
+                    {copy.colon}
+                    {item.loadManagedZero
+                      ? copy.calculator.zeroManagedBadge
+                      : `${effAmps.toFixed(1)} A`}
+                  </span>
+                </div>
+                <p className="leading-relaxed text-slate-500">{preset.ruleGuidance[lang]}</p>
+                {(preset.removalWarning || isNegativeEffective) && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 leading-relaxed text-amber-950">
+                    {(preset.removalWarning ?? LOAD_TYPE_PRESETS['removed-other'].removalWarning)![lang]}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       <p className="text-xs uppercase tracking-wide text-slate-500">
