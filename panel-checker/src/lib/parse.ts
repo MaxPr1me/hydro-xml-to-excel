@@ -13,6 +13,14 @@ const ESPI_NS = 'http://naesb.org/espi';
 const ATOM_NS = 'http://www.w3.org/2005/Atom';
 const ESPI_FLOW_FORWARD = 1;
 const ESPI_ACCUMULATION_DELTA_DATA = 4;
+const ESPI_SERVICE_ELECTRICITY = 0;
+// NAESB ESPI CommodityKind: 0 = none/unspecified, 1 = electricitySecondaryMetered,
+// 2 = electricityPrimaryMetered, 26 = electricityTransmissionMetered.
+const ESPI_COMMODITY_ELECTRICITY = new Set([0, 1, 2, 26]);
+// NAESB ESPI UnitSymbolKind: 72 = Watt-hours (Wh) real electrical energy.
+const ESPI_UOM_WH = 72;
+// NAESB ESPI MeasurementKind: 0 = none/unspecified, 12 = energy.
+const ESPI_KIND_ENERGY = new Set([0, 12]);
 const MAX_EXCEL_ROWS = 100_000;
 
 const VALUE_HEADER_PATTERNS = [
@@ -425,11 +433,16 @@ export interface GreenButtonReadingType {
   accumulationBehaviour: number | null;
   intervalLength: number | null;
   powerOfTenMultiplier: number | null;
+  uom?: number | null;
+  commodity?: number | null;
+  kind?: number | null;
 }
 
 export interface GreenButtonStream {
   readingType: GreenButtonReadingType;
   readings: GreenButtonReading[];
+  /** Parent UsagePoint ServiceCategory/kind when present (0 = electricity). */
+  serviceKind?: number | null;
 }
 
 export interface GreenButtonFeed {
@@ -440,6 +453,10 @@ export interface GreenButtonFeed {
   allReadings: GreenButtonReading[];
   /** First powerOfTenMultiplier in the document; paired with allReadings. */
   firstMultiplier: number;
+  /** Document-level UsagePoint ServiceCategory/kind values (guards legacy unlinked XMLs). */
+  serviceKinds?: number[];
+  /** Document-level ReadingType descriptors (guards legacy unlinked XMLs). */
+  readingTypes?: GreenButtonReadingType[];
 }
 
 function espiNumber(parent: Element | Document, tag: string): number | null {
@@ -462,6 +479,10 @@ function readIntervalReadings(parent: Element | Document): GreenButtonReading[] 
   });
 }
 
+function usagePointKey(href: string): string | null {
+  return href.match(/\/UsagePoint\/[^/?#]+/)?.[0] ?? null;
+}
+
 function readingTypeKey(href: string): string | null {
   return href.match(/\/ReadingType\/[^/?#]+/)?.[0] ?? null;
 }
@@ -471,9 +492,35 @@ function meterReadingKey(href: string): string | null {
   return href.match(/(?:\/UsagePoint\/[^/?#]+)?\/MeterReading\/[^/?#]+/)?.[0] ?? null;
 }
 
+function isElectricCommodity(commodity: number | null | undefined): boolean {
+  return commodity == null || ESPI_COMMODITY_ELECTRICITY.has(commodity);
+}
+
+function isElectricStream(stream: GreenButtonStream): boolean {
+  if (stream.serviceKind != null && stream.serviceKind !== ESPI_SERVICE_ELECTRICITY) {
+    return false;
+  }
+  return isElectricCommodity(stream.readingType.commodity);
+}
+
+function isWattHourEnergyReadingType(readingType: GreenButtonReadingType): boolean {
+  if (readingType.kind != null && !ESPI_KIND_ENERGY.has(readingType.kind)) {
+    return false;
+  }
+  if (readingType.uom != null) {
+    return readingType.uom === ESPI_UOM_WH;
+  }
+  // Legacy or simplified feeds without <uom> are permitted only when <kind> is absent, unspecified (0), or energy (12).
+  return true;
+}
+
 function readGreenButtonFeed(doc: Document): GreenButtonFeed {
+  const usagePointServiceKinds = new Map<string, number>();
+  const serviceKinds: number[] = [];
+  const allReadingTypes: GreenButtonReadingType[] = [];
   const readingTypes = new Map<string, GreenButtonReadingType>();
   const meterReadingTypes = new Map<string, string>();
+  const meterUsagePoints = new Map<string, string>();
   const meterReadings = new Map<string, GreenButtonReading[]>();
 
   Array.from(doc.getElementsByTagNameNS(ATOM_NS, 'entry')).forEach((entry) => {
@@ -483,26 +530,57 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     }));
     const selfHref = links.find((link) => link.rel === 'self')?.href ?? '';
 
+    const usagePoint = entry.getElementsByTagNameNS(ESPI_NS, 'UsagePoint')[0];
+    if (usagePoint) {
+      const serviceCategory = usagePoint.getElementsByTagNameNS(ESPI_NS, 'ServiceCategory')[0];
+      const serviceKind = serviceCategory ? espiNumber(serviceCategory, 'kind') : null;
+      if (serviceKind !== null) {
+        serviceKinds.push(serviceKind);
+        const upKey = usagePointKey(selfHref);
+        if (upKey) {
+          usagePointServiceKinds.set(upKey, serviceKind);
+        }
+      }
+      return;
+    }
+
     const readingType = entry.getElementsByTagNameNS(ESPI_NS, 'ReadingType')[0];
     if (readingType) {
+      const descriptor: GreenButtonReadingType = {
+        flowDirection: espiNumber(readingType, 'flowDirection'),
+        accumulationBehaviour: espiNumber(readingType, 'accumulationBehaviour'),
+        intervalLength: espiNumber(readingType, 'intervalLength'),
+        powerOfTenMultiplier: espiNumber(readingType, 'powerOfTenMultiplier'),
+        uom: espiNumber(readingType, 'uom'),
+        commodity: espiNumber(readingType, 'commodity'),
+        kind: espiNumber(readingType, 'kind')
+      };
+      allReadingTypes.push(descriptor);
       const key = readingTypeKey(selfHref);
       if (key) {
-        readingTypes.set(key, {
-          flowDirection: espiNumber(readingType, 'flowDirection'),
-          accumulationBehaviour: espiNumber(readingType, 'accumulationBehaviour'),
-          intervalLength: espiNumber(readingType, 'intervalLength'),
-          powerOfTenMultiplier: espiNumber(readingType, 'powerOfTenMultiplier')
-        });
+        readingTypes.set(key, descriptor);
       }
       return;
     }
 
     if (entry.getElementsByTagNameNS(ESPI_NS, 'MeterReading')[0]) {
       const meterKey = meterReadingKey(selfHref);
+      const upHref = links.find((link) => link.rel === 'up')?.href ?? '';
+      const upKey =
+        usagePointKey(selfHref) ??
+        usagePointKey(upHref) ??
+        links
+          .filter((link) => link.rel === 'related')
+          .map((link) => usagePointKey(link.href))
+          .find((key): key is string => Boolean(key)) ??
+        null;
       const typeKey = links
         .filter((link) => link.rel === 'related')
         .map((link) => readingTypeKey(link.href))
         .find((key): key is string => Boolean(key));
+      if (meterKey && upKey) {
+        meterUsagePoints.set(meterKey, upKey);
+      }
       if (meterKey && typeKey) {
         meterReadingTypes.set(meterKey, typeKey);
       }
@@ -521,12 +599,17 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     }
   });
 
+  const singleUsagePointKind =
+    usagePointServiceKinds.size === 1 ? Array.from(usagePointServiceKinds.values())[0] : null;
+
   const streams: GreenButtonStream[] = [];
   meterReadingTypes.forEach((typeKey, meterKey) => {
     const readingType = readingTypes.get(typeKey);
     const readings = meterReadings.get(meterKey);
     if (readingType && readings?.length) {
-      streams.push({ readingType, readings });
+      const upKey = meterUsagePoints.get(meterKey);
+      const serviceKind = upKey ? (usagePointServiceKinds.get(upKey) ?? null) : singleUsagePointKind;
+      streams.push({ readingType, readings, serviceKind });
     }
   });
 
@@ -535,30 +618,85 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     tzOffsetSeconds,
     streams,
     allReadings: readIntervalReadings(doc),
-    firstMultiplier: espiNumber(doc, 'powerOfTenMultiplier') ?? 0
+    firstMultiplier: espiNumber(doc, 'powerOfTenMultiplier') ?? 0,
+    serviceKinds,
+    readingTypes: allReadingTypes
   };
 }
 
-// Feeds can mix delivered, net, received (solar) and cumulative-register streams; only delivered interval
-// data (flowDirection 1, accumulationBehaviour 4 "deltaData") is a household's demand. The finest interval
-// wins, then the stream with the most readings.
+// Feeds can mix commodities (electricity, gas, water), units (Wh, W, VArh, VAh, therms), and flow directions
+// (delivered, net, solar export, cumulative registers). Only delivered real electrical energy in Watt-hours
+// (ServiceCategory/kind 0, electric commodity, uom 72, kind 12, flowDirection 1, accumulationBehaviour 4)
+// is eligible for Wh -> kWh -> Amps conversion. The finest interval wins, then the stream with the most readings.
 function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButtonReading[]; multiplier: number } {
-  const candidates = feed.streams
-    .filter(
+  if (feed.streams.length > 0) {
+    const electricStreams = feed.streams.filter(isElectricStream);
+    if (!electricStreams.length) {
+      throw new Error(
+        'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.'
+      );
+    }
+
+    const whElectricStreams = electricStreams.filter((stream) => isWattHourEnergyReadingType(stream.readingType));
+    if (!whElectricStreams.length) {
+      throw new Error(
+        'Uploaded Green Button XML does not contain electrical energy readings in Watt-hours (Wh). Unsupported units (such as W, VArh, or VAh) cannot be imported automatically.'
+      );
+    }
+
+    const candidates = whElectricStreams
+      .filter(
+        (stream) =>
+          stream.readingType.flowDirection === ESPI_FLOW_FORWARD &&
+          stream.readingType.accumulationBehaviour === ESPI_ACCUMULATION_DELTA_DATA
+      )
+      .sort(
+        (a, b) =>
+          (a.readingType.intervalLength ?? Number.POSITIVE_INFINITY) -
+            (b.readingType.intervalLength ?? Number.POSITIVE_INFINITY) || b.readings.length - a.readings.length
+      );
+    const chosen = candidates[0];
+    if (chosen) {
+      return { readings: chosen.readings, multiplier: chosen.readingType.powerOfTenMultiplier ?? 0 };
+    }
+
+    // If forward delivered streams exist on electric UsagePoints but none are Wh (e.g., forward W/VArh
+    // alongside reverse Wh export), reject rather than falling back to mixed allReadings.
+    const hasNonWhForwardElectric = electricStreams.some(
       (stream) =>
         stream.readingType.flowDirection === ESPI_FLOW_FORWARD &&
         stream.readingType.accumulationBehaviour === ESPI_ACCUMULATION_DELTA_DATA
-    )
-    .sort(
-      (a, b) =>
-        (a.readingType.intervalLength ?? Number.POSITIVE_INFINITY) -
-          (b.readingType.intervalLength ?? Number.POSITIVE_INFINITY) || b.readings.length - a.readings.length
     );
-  const chosen = candidates[0];
-  if (!chosen) {
+    if (hasNonWhForwardElectric) {
+      throw new Error(
+        'Uploaded Green Button XML does not contain electrical energy readings in Watt-hours (Wh). Unsupported units (such as W, VArh, or VAh) cannot be imported automatically.'
+      );
+    }
+
     return { readings: feed.allReadings, multiplier: feed.firstMultiplier };
   }
-  return { readings: chosen.readings, multiplier: chosen.readingType.powerOfTenMultiplier ?? 0 };
+
+  // Legacy/unlinked XML without Atom links: still guard against explicit non-electric or non-Wh metadata.
+  if (feed.serviceKinds?.length && !feed.serviceKinds.includes(ESPI_SERVICE_ELECTRICITY)) {
+    throw new Error(
+      'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.'
+    );
+  }
+  if (feed.readingTypes?.length) {
+    const electricTypes = feed.readingTypes.filter((rt) => isElectricCommodity(rt.commodity));
+    if (!electricTypes.length) {
+      throw new Error(
+        'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.'
+      );
+    }
+    if (!electricTypes.some(isWattHourEnergyReadingType)) {
+      throw new Error(
+        'Uploaded Green Button XML does not contain electrical energy readings in Watt-hours (Wh). Unsupported units (such as W, VArh, or VAh) cannot be imported automatically.'
+      );
+    }
+  }
+
+  return { readings: feed.allReadings, multiplier: feed.firstMultiplier };
 }
 
 export function parseGreenButtonXml(text: string): CsvPreview {

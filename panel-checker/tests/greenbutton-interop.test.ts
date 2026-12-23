@@ -23,15 +23,16 @@ interface SyntheticReading {
 
 interface SyntheticStreamSpec {
   usagePointId?: string;
+  serviceKind?: number;
   meterReadingId: string;
   readingTypeId: string;
   flowDirection: number;
   accumulationBehaviour: number;
   intervalLength: number;
   powerOfTenMultiplier: number;
-  uom?: number;
-  commodity?: number;
-  kind?: number;
+  uom?: number | null;
+  commodity?: number | null;
+  kind?: number | null;
   readings: SyntheticReading[];
   splitBlocks?: number;
 }
@@ -75,11 +76,29 @@ function buildGreenButtonXml(opts: SyntheticFeedOptions): string {
       </${aTag('content')}>
     </${aTag('entry')}>`);
 
+  const seenUsagePoints = new Set<string>();
   const seenReadingTypes = new Set<string>();
   for (const s of opts.streams) {
     const upPath = s.usagePointId ? `/UsagePoint/${s.usagePointId}` : '/UsagePoint/UP1';
+    if (s.serviceKind !== undefined && !seenUsagePoints.has(upPath)) {
+      seenUsagePoints.add(upPath);
+      entries.push(`
+        <${aTag('entry')}>
+          <${aTag('id')}>urn:uuid:up-${s.usagePointId ?? 'UP1'}</${aTag('id')}>
+          ${includeLinks ? `<${aTag('link')} rel="self" href="${host}${upPath}"/>` : ''}
+          <${aTag('content')}>
+            <${eTag('UsagePoint')}${espiInlineAttr}>
+              <${eTag('ServiceCategory')}><${eTag('kind')}>${s.serviceKind}</${eTag('kind')}></${eTag('ServiceCategory')}>
+            </${eTag('UsagePoint')}>
+          </${aTag('content')}>
+        </${aTag('entry')}>`);
+    }
     if (!seenReadingTypes.has(s.readingTypeId)) {
       seenReadingTypes.add(s.readingTypeId);
+      const commodityXml =
+        s.commodity === null ? '' : `<${eTag('commodity')}>${s.commodity ?? 1}</${eTag('commodity')}>`;
+      const kindXml = s.kind === null ? '' : `<${eTag('kind')}>${s.kind ?? 12}</${eTag('kind')}>`;
+      const uomXml = s.uom === null ? '' : `<${eTag('uom')}>${s.uom ?? 72}</${eTag('uom')}>`;
       entries.push(`
         <${aTag('entry')}>
           <${aTag('id')}>urn:uuid:rt-${s.readingTypeId}</${aTag('id')}>
@@ -87,12 +106,12 @@ function buildGreenButtonXml(opts: SyntheticFeedOptions): string {
           <${aTag('content')}>
             <${eTag('ReadingType')}${espiInlineAttr}>
               <${eTag('accumulationBehaviour')}>${s.accumulationBehaviour}</${eTag('accumulationBehaviour')}>
-              <${eTag('commodity')}>${s.commodity ?? 1}</${eTag('commodity')}>
+              ${commodityXml}
               <${eTag('flowDirection')}>${s.flowDirection}</${eTag('flowDirection')}>
               <${eTag('intervalLength')}>${s.intervalLength}</${eTag('intervalLength')}>
-              <${eTag('kind')}>${s.kind ?? 12}</${eTag('kind')}>
+              ${kindXml}
               <${eTag('powerOfTenMultiplier')}>${s.powerOfTenMultiplier}</${eTag('powerOfTenMultiplier')}>
-              <${eTag('uom')}>${s.uom ?? 72}</${eTag('uom')}>
+              ${uomXml}
             </${eTag('ReadingType')}>
           </${aTag('content')}>
         </${aTag('entry')}>`);
@@ -578,5 +597,239 @@ describe('Green Button end-to-end XML interoperability suite', () => {
     // 3.0 kWh / 0.25 h * 1000 / 240 = 50 A
     assert.ok(Math.abs(mapped.maxAmps - 50) < 1e-6);
     assert.ok(Math.abs(stats!.maxAmps - 50) < 1e-6);
+  });
+
+  it('Scenario 17 (Issue #46): rejects natural gas and water feeds by commodity and UsagePoint/ServiceCategory', () => {
+    const gasReadings = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 50);
+
+    // Natural gas via commodity=7 and uom=169 (therms)
+    const gasXml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-GAS',
+          serviceKind: 1,
+          meterReadingId: 'MR-GAS',
+          readingTypeId: 'RT-GAS',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: 7,
+          uom: 169,
+          readings: gasReadings
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(gasXml), /does not contain electricity data/);
+
+    // Water via commodity=9 and uom=42 (m^3)
+    const waterXml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-WATER',
+          serviceKind: 2,
+          meterReadingId: 'MR-WATER',
+          readingTypeId: 'RT-WATER',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: 9,
+          uom: 42,
+          readings: gasReadings
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(waterXml), /does not contain electricity data/);
+
+    // Non-electric UsagePoint ServiceCategory/kind=1 even when commodity is omitted
+    const serviceCatGasXml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-GAS-ONLY',
+          serviceKind: 1,
+          meterReadingId: 'MR-GAS-ONLY',
+          readingTypeId: 'RT-GAS-ONLY',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: null,
+          uom: 72,
+          readings: gasReadings
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(serviceCatGasXml), /does not contain electricity data/);
+
+    // Unlinked legacy gas XML is also rejected
+    const unlinkedGasXml = buildGreenButtonXml({
+      includeLinks: false,
+      streams: [
+        {
+          serviceKind: 1,
+          meterReadingId: 'MR-LEG-GAS',
+          readingTypeId: 'RT-LEG-GAS',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: 7,
+          uom: 169,
+          readings: gasReadings
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(unlinkedGasXml), /does not contain electricity data/);
+  });
+
+  it('Scenario 18 (Issue #46): selects only the electricity Wh stream in multi-commodity (gas + electric) feeds', () => {
+    // 15-min natural gas stream (finer cadence, huge raw values) + 60-min electric Wh stream (peak 7.2 kWh -> 30.0 A)
+    const gas15 = makeSeries(start2024, QUARTERS_PER_YEAR, 900, () => 50_000);
+    const elec60 = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 250 ? 7_200 : 1_200));
+
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-GAS',
+          serviceKind: 1,
+          meterReadingId: 'MR-GAS',
+          readingTypeId: 'RT-GAS',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          commodity: 7,
+          uom: 169,
+          readings: gas15
+        },
+        {
+          usagePointId: 'UP-ELEC',
+          serviceKind: 0,
+          meterReadingId: 'MR-ELEC',
+          readingTypeId: 'RT-ELEC',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: 1,
+          uom: 72,
+          kind: 12,
+          readings: elec60
+        }
+      ]
+    });
+
+    const { mapped } = endToEndXml(xml);
+    assert.strictEqual(mapped.cadenceMinutes, 60);
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(mapped.maxAmps - 30) < 1e-6);
+  });
+
+  it('Scenario 19 (Issue #46): ignores finer-interval VArh/VAh/W streams in favour of 60-min Wh and rejects non-Wh feeds', () => {
+    // 15-min VArh (uom=73) and 15-min VAh (uom=71) must NOT beat 60-min Wh (uom=72, peak 4.8 kWh -> 20.0 A)
+    const varh15 = makeSeries(start2024, QUARTERS_PER_YEAR, 900, () => 9_000);
+    const vah15 = makeSeries(start2024, QUARTERS_PER_YEAR, 900, () => 9_500);
+    const wh60 = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 42 ? 4_800 : 1_200));
+
+    const mixedUnitsXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-VARH',
+          readingTypeId: 'RT-VARH',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          commodity: 1,
+          uom: 73,
+          kind: 12,
+          readings: varh15
+        },
+        {
+          meterReadingId: 'MR-VAH',
+          readingTypeId: 'RT-VAH',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          commodity: 1,
+          uom: 71,
+          kind: 12,
+          readings: vah15
+        },
+        {
+          meterReadingId: 'MR-WH',
+          readingTypeId: 'RT-WH',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: 1,
+          uom: 72,
+          kind: 12,
+          readings: wh60
+        }
+      ]
+    });
+    const { mapped } = endToEndXml(mixedUnitsXml);
+    assert.strictEqual(mapped.cadenceMinutes, 60);
+    assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6);
+
+    // Watts-only (uom=38), demand-only (kind=8), unknown uom=999, and forward Watts + reverse Wh export are rejected
+    for (const bad of [
+      { id: 'W', uom: 38, kind: 37 },
+      { id: 'DEMAND', uom: 72, kind: 8 },
+      { id: 'UNKNOWN', uom: 999, kind: 12 }
+    ]) {
+      const badXml = buildGreenButtonXml({
+        streams: [
+          {
+            meterReadingId: `MR-${bad.id}`,
+            readingTypeId: `RT-${bad.id}`,
+            flowDirection: 1,
+            accumulationBehaviour: 4,
+            intervalLength: 900,
+            powerOfTenMultiplier: 0,
+            commodity: 1,
+            uom: bad.uom,
+            kind: bad.kind,
+            readings: varh15
+          }
+        ]
+      });
+      assert.throws(() => parseGreenButtonXml(badXml), /Watt-hours \(Wh\)/, `Expected rejection for ${bad.id}`);
+    }
+
+    // Forward Watts (uom=38) alongside reverse solar Wh export (flowDirection=19, uom=72) must be rejected, not merged
+    const forwardWattsReverseWh = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-FWD-W',
+          readingTypeId: 'RT-FWD-W',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          commodity: 1,
+          uom: 38,
+          kind: 37,
+          readings: varh15
+        },
+        {
+          meterReadingId: 'MR-REV-WH',
+          readingTypeId: 'RT-REV-WH',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          commodity: 1,
+          uom: 72,
+          kind: 12,
+          readings: wh60
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(forwardWattsReverseWh), /Watt-hours \(Wh\)/);
   });
 });

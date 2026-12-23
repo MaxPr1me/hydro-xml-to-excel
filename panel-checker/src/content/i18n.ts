@@ -270,6 +270,10 @@ export const en = {
     needRecent12Months: 'We need data covering the most recent 12 months to proceed.',
     invalidXml: 'Uploaded file contains invalid XML.',
     xmlDoctypeNotAllowed: 'Uploaded XML cannot contain DOCTYPE or entity declarations.',
+    xmlNonElectricity:
+      'Uploaded Green Button XML does not contain electricity data. Only electrical consumption feeds are supported.',
+    xmlUnsupportedUnit:
+      'Uploaded Green Button XML does not contain electrical energy readings in Watt-hours (Wh). Unsupported units (such as W, VArh, or VAh) cannot be imported automatically.',
     pdfSectionRequired: 'At least one section is required to build the PDF.',
     unableGeneratePdf: 'Unable to generate the PDF report.',
     verdictOk: 'Demand appears to be within the main breaker allowance.',
@@ -552,6 +556,10 @@ export const fr: Copy = {
     needRecent12Months: 'Des données couvrant les 12 derniers mois sont nécessaires pour continuer.',
     invalidXml: 'Le fichier téléversé contient du XML non valide.',
     xmlDoctypeNotAllowed: 'Le fichier XML téléversé ne peut pas contenir de déclarations DOCTYPE ou d’entités.',
+    xmlNonElectricity:
+      'Le fichier XML Green Button téléversé ne contient pas de données d’électricité. Seuls les relevés de consommation électrique sont pris en charge.',
+    xmlUnsupportedUnit:
+      'Le fichier XML Green Button téléversé ne contient pas de relevés d’énergie électrique en wattheures (Wh). Les unités non prises en charge (telles que W, VArh ou VAh) ne peuvent pas être importées automatiquement.',
     pdfSectionRequired: 'Au moins une section est requise pour générer le PDF.',
     unableGeneratePdf: 'Impossible de générer le rapport PDF.',
     verdictOk: 'La demande semble respecter la capacité permise du disjoncteur principal.',

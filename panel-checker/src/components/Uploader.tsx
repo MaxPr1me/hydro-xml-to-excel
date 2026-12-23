@@ -57,6 +57,8 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
     if (lowered.includes('timestep') || lowered.includes('cadence')) return 'UNSUPPORTED_CADENCE';
     if (lowered.includes('year of data') || lowered.includes('coverage')) return 'INSUFFICIENT_COVERAGE';
     if (lowered.includes('invalid xml')) return 'INVALID_XML';
+    if (lowered.includes('does not contain electricity data')) return 'UNSUPPORTED_COMMODITY';
+    if (lowered.includes('watt-hours (wh)')) return 'UNSUPPORTED_UNIT';
     return 'PARSE_FAILURE';
   };
 

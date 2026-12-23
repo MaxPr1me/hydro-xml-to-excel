@@ -8,6 +8,8 @@ describe('localizeError', () => {
     assert.strictEqual(localizeError(message, 'fr'), fr.messages.worksheetEmpty);
     assert.strictEqual(localizeError(message, 'en'), message);
     assert.strictEqual(localizeError(en.home.manualError, 'fr'), fr.home.manualError);
+    assert.strictEqual(localizeError(en.messages.xmlNonElectricity, 'fr'), fr.messages.xmlNonElectricity);
+    assert.strictEqual(localizeError(en.messages.xmlUnsupportedUnit, 'fr'), fr.messages.xmlUnsupportedUnit);
   });
 
   it('translates dynamic messages while keeping their values', () => {
