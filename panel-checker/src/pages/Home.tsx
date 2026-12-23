@@ -43,6 +43,11 @@ export default function Home({ onAnalysisReady }: Props) {
     setResult(null);
   };
 
+  const handleUploadReset = () => {
+    setPreview(null);
+    setResult(null);
+  };
+
   const handleMapping = (mappingResult: MappingResult) => {
     setResult(mappingResult);
     trackMapping(mappingResult, uploadMode);
@@ -106,7 +111,14 @@ export default function Home({ onAnalysisReady }: Props) {
         </div>
       </section>
 
-      <Uploader mode={uploadMode} onModeChange={handleModeChange} onPreview={handlePreview} onParsedData={handleParsedData} />
+      <Uploader
+        mode={uploadMode}
+        onModeChange={handleModeChange}
+        onUploadStart={handleUploadReset}
+        onUploadError={handleUploadReset}
+        onPreview={handlePreview}
+        onParsedData={handleParsedData}
+      />
 
       {uploadMode === 'flexible' && preview && <Mapper preview={preview} onComplete={handleMapping} />}
 

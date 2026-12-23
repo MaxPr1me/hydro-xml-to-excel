@@ -1,4 +1,4 @@
-import { type MutableRefObject } from 'react';
+import { type MutableRefObject, useState } from 'react';
 import { AnalysisState, PanelVerdict } from '../types';
 import { tryComputeDemandStats } from '../lib/parse';
 import { renderDemandProfileSnapshot, renderElementSnapshot, snapshotToBytes } from '../lib/snapshots';
@@ -17,12 +17,14 @@ interface Props {
 
 export default function ReportCard({ analysis, verdict, reportSectionRef, demandSectionRef, panelSectionRef, chartRef }: Props) {
   const { copy, formatDate, translateError } = useI18n();
+  const [exportError, setExportError] = useState<string | null>(null);
   const data = analysis.data;
   const stats = tryComputeDemandStats(data);
   const manualMode = analysis.source === 'manual' && !!analysis.manualPeak;
   const hasIntervalData = analysis.source === 'file' && analysis.data.length > 0;
 
   const downloadReport = async () => {
+    setExportError(null);
     const sections: Array<{ title: string; image?: { data: Uint8Array; width: number; height: number }; placeholder?: string }> = [];
     const addElementSnapshot = async (title: string, element?: HTMLElement | null, placeholder?: string) => {
       if (element) {
@@ -60,6 +62,7 @@ export default function ReportCard({ analysis, verdict, reportSectionRef, demand
       window.setTimeout(() => URL.revokeObjectURL(url), 40_000);
       trackSummaryDownload({ format: 'pdf', method: manualMode ? 'manual_peak' : 'verified', hasData: hasIntervalData });
     } catch (error) {
+      setExportError((error as Error)?.message || 'Unable to generate the PDF report.');
       trackAnalysisError({ stage: 'report', errorCode: 'REPORT_EXPORT_FAILED' });
       console.error('Failed to generate report PDF', error);
     }
@@ -78,12 +81,18 @@ export default function ReportCard({ analysis, verdict, reportSectionRef, demand
           {copy.report.download}
         </button>
       </div>
+      {exportError && <p role="alert" className="text-sm text-rose-600" data-export-exclude="true">{translateError(exportError)}</p>}
 
       {stats && (
         <dl className="grid gap-4 sm:grid-cols-2">
           <Stat label={copy.report.coverage} value={`${formatDate(stats.start)} — ${formatDate(stats.end)}`} />
           <Stat label={copy.report.cadence} value={copy.report.cadenceData(stats.cadenceMinutes)} />
           <Stat label={copy.report.peakAmps} value={`${stats.maxAmps.toFixed(1)} A`} />
+          <Stat label={copy.report.verdict} value={`${verdictLabel} (${verdict.availableMargin.toFixed(1)} A ${copy.report.margin})`} />
+        </dl>
+      )}
+      {!stats && !manualMode && (
+        <dl className="grid gap-4 sm:grid-cols-2">
           <Stat label={copy.report.verdict} value={`${verdictLabel} (${verdict.availableMargin.toFixed(1)} A ${copy.report.margin})`} />
         </dl>
       )}

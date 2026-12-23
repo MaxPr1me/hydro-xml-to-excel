@@ -117,9 +117,11 @@ npm run build
 npm run preview
 ```
 
-Then visit `http://localhost:4173/<repo-name>/` (replace `<repo-name>` with your repository name if you forked the project).
-The preview server falls back to `index.html` for deep links, so browsing to that prefixed URL mirrors GitHub Pages and confirms
-that icons, the manifest, and bundled JavaScript load from relative paths.
+Then visit `http://localhost:4173/` to verify the production build, CSP, icons, manifest, and service worker locally (`vite preview`
+serves `dist/` from `/`). To test a GitHub Pages `/<repo-name>/` subpath locally, serve `dist/` mounted under `/<repo-name>/` with a
+static file server (for example by copying `dist/` into a temporary `<repo-name>/` directory), confirming that relative `./assets/`
+and `./spark-logo.svg` URLs resolve cleanly under the subpath.
+- FR : Ouvrez ensuite `http://localhost:4173/` pour vérifier localement la compilation de production, la CSP, les icônes, le manifeste et le service worker (`vite preview` sert `dist/` à partir de `/`). Pour tester localement un sous-chemin GitHub Pages `/<nom-du-dépôt>/`, servez `dist/` monté sous `/<nom-du-dépôt>/` avec un serveur de fichiers statiques afin de confirmer que les chemins relatifs `./assets/` et `./spark-logo.svg` se résolvent correctement.
 
 If you publish under a custom domain, set `VITE_REPO_URL=https://github.com/<owner>/<repo>` before running `npm run build`.
 The footer License/Licence link is fork-safe: it uses `VITE_REPO_URL` when set, otherwise derives `owner/repo` from

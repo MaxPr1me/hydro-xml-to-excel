@@ -214,7 +214,9 @@ export default function PanelCalculator({ analysis, onVerdictChange, sectionRef 
               value={inputs.mainBreaker}
               onChange={(event) => {
                 const value = Number(event.target.value);
-                setInputs((prev) => ({ ...prev, mainBreaker: value }));
+                if (Number.isFinite(value)) {
+                  setInputs((prev) => ({ ...prev, mainBreaker: Math.max(0, value) }));
+                }
               }}
               min={60}
             />
@@ -238,11 +240,15 @@ export default function PanelCalculator({ analysis, onVerdictChange, sectionRef 
                 type="number"
                 min={0}
                 max={150}
+                aria-label={copy.calculator.breakerLoadingPercentLabel}
                 className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right"
                 value={inputs.breakerLoadingPercent}
-                onChange={(event) =>
-                  setInputs((prev) => ({ ...prev, breakerLoadingPercent: Number(event.target.value) }))
-                }
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (Number.isFinite(value)) {
+                    setInputs((prev) => ({ ...prev, breakerLoadingPercent: Math.max(0, value) }));
+                  }
+                }}
                 disabled={!inputs.breakerLoadingEnabled}
               />
               <span>%</span>
@@ -279,11 +285,15 @@ export default function PanelCalculator({ analysis, onVerdictChange, sectionRef 
                   type="number"
                   min={0}
                   max={200}
+                  aria-label={copy.calculator.adjustmentFactorPercentLabel}
                   className="w-16 rounded-md border border-slate-300 px-2 py-1 text-right"
                   value={inputs.existingAdjustmentPercent}
-                  onChange={(event) =>
-                    setInputs((prev) => ({ ...prev, existingAdjustmentPercent: Number(event.target.value) }))
-                  }
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    if (Number.isFinite(value)) {
+                      setInputs((prev) => ({ ...prev, existingAdjustmentPercent: Math.max(0, value) }));
+                    }
+                  }}
                   disabled={!inputs.existingAdjustmentEnabled}
                 />
                 <span>%</span>
@@ -344,7 +354,15 @@ function LoadList({ title, items, onAdd, onRemove, onChange, total, lockFirst, h
     setDraftAmpValues((prev) => {
       const next: Record<string, string> = {};
       items.forEach((item) => {
-        next[item.id] = prev[item.id] ?? item.amps.toString();
+        const currentDraft = prev[item.id];
+        if (
+          currentDraft !== undefined &&
+          ((currentDraft === '' && item.amps === 0) || Number(currentDraft) === item.amps)
+        ) {
+          next[item.id] = currentDraft;
+        } else {
+          next[item.id] = item.amps.toString();
+        }
       });
       return next;
     });
@@ -376,6 +394,7 @@ function LoadList({ title, items, onAdd, onRemove, onChange, total, lockFirst, h
           >
             <input
               className="rounded-lg border border-slate-200 px-3 py-2"
+              aria-label={copy.calculator.loadNameLabel}
               value={item.name}
               onChange={(event) => onChange(item.id, { name: event.target.value })}
               placeholder={copy.calculator.loadPlaceholder}
@@ -383,6 +402,7 @@ function LoadList({ title, items, onAdd, onRemove, onChange, total, lockFirst, h
             <input
               type="number"
               min={0}
+              aria-label={copy.calculator.loadAmpsLabel}
               className="rounded-lg border border-slate-200 px-3 py-2"
               value={draftAmpValues[item.id] ?? item.amps.toString()}
               onChange={(event) => {
@@ -393,8 +413,8 @@ function LoadList({ title, items, onAdd, onRemove, onChange, total, lockFirst, h
                   return;
                 }
                 const parsed = Number(value);
-                if (!Number.isNaN(parsed)) {
-                  onChange(item.id, { amps: parsed });
+                if (Number.isFinite(parsed)) {
+                  onChange(item.id, { amps: Math.max(0, parsed) });
                 }
               }}
             />
