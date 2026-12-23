@@ -4,10 +4,12 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 interface Props {
   label: string;
   closeLabel?: string;
+  /** Optional custom width/alignment classes for larger reference tables. */
+  panelClassName?: string;
   children: ReactNode;
 }
 
-export default function InfoBubble({ label, closeLabel = 'Close help', children }: Props) {
+export default function InfoBubble({ label, closeLabel = 'Close help', panelClassName, children }: Props) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -54,11 +56,13 @@ export default function InfoBubble({ label, closeLabel = 'Close help', children 
           role="dialog"
           id={`${label.replace(/\s+/g, '-').toLowerCase()}-help`}
           aria-label={label}
-          className="absolute right-0 top-full z-20 mt-2 w-80 max-w-xs rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-700 shadow-xl"
+          className={`absolute right-0 top-full z-30 mt-2 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-700 shadow-xl ${
+            panelClassName ?? 'w-80 max-w-xs'
+          }`}
         >
           <div className="flex items-start gap-3">
-            <p className="flex-1 whitespace-pre-line">{children}</p>
-            <button type="button" className="rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700" onClick={() => setOpen(false)} aria-label={closeLabel}>
+            <div className="min-w-0 flex-1 whitespace-pre-line">{children}</div>
+            <button type="button" className="shrink-0 rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-700" onClick={() => setOpen(false)} aria-label={closeLabel}>
               <XMarkIcon className="h-4 w-4" aria-hidden />
             </button>
           </div>

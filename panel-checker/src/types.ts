@@ -80,7 +80,7 @@ export type ProposedLoadType =
   | 'removed-other'
   | 'custom';
 
-export type LoadInputUnit = 'A' | 'kW' | 'W';
+export type LoadInputUnit = 'A' | 'kW' | 'W' | 'tons' | 'BTU/h';
 
 export interface LoadEntry {
   id: string;

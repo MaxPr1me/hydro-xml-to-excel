@@ -17,12 +17,13 @@ import {
   convertLoadInputToAmps,
   DEFAULT_PROPOSED_LOAD_TYPE,
   formatTypicalPlaceholder,
+  formatUnitLabel,
   getLoadTypePreset,
   getZeroControlCopy,
   isDefaultPresetName,
   isDefaultPresetNote,
   isRemovalLoadType,
-  LOAD_INPUT_UNITS,
+  isScreeningUnit,
   LOAD_TYPE_ORDER,
   LOAD_TYPE_PRESETS,
   parseLoadValueText
@@ -182,9 +183,11 @@ export default function PanelCalculator({
         const next = items.map((item) => {
           const preset = item.loadType ? getLoadTypePreset(item.loadType) : null;
           const nextName =
-            preset && isDefaultPresetName(item.name)
-              ? preset.defaultName[lang]
-              : relabelDefault(item.name, lang);
+            !item.name.trim()
+              ? item.name
+              : preset && isDefaultPresetName(item.name)
+                ? preset.defaultName[lang]
+                : relabelDefault(item.name, lang);
           const nextNotes =
             preset && isDefaultPresetNote(item.notes)
               ? preset.defaultNote(jurisdictionId)[lang]
@@ -261,8 +264,8 @@ export default function PanelCalculator({
             {
               id: uuid(),
               loadType: preset.id,
-              name: preset.defaultName[lang],
-              // Start blank (0 A) so typical placeholder values never autofill or alter calculations.
+              // Leave both label (manufacturer/model) and rating completely empty until the user enters them.
+              name: '',
               amps: 0,
               inputValue: undefined,
               inputUnit: preset.defaultInputUnit,
@@ -587,7 +590,8 @@ function LoadList({
         }
 
         const hasExplicitValue = item.inputValue !== undefined;
-        const unit: LoadInputUnit = item.inputUnit ?? 'A';
+        const preset = getLoadTypePreset(item.loadType);
+        const unit: LoadInputUnit = item.inputUnit ?? preset.defaultInputUnit;
         const expectedValue = hasExplicitValue
           ? isRemovalLoadType(item.loadType)
             ? Math.abs(item.inputValue!)
@@ -601,14 +605,14 @@ function LoadList({
         if (expectedValue === undefined) {
           // Keep blank so the light-grey typical placeholder shows without autofilling.
           next[item.id] =
-            currentDraft !== undefined && parseLoadValueText(currentDraft, unit).status !== 'valid'
+            currentDraft !== undefined && parseLoadValueText(currentDraft, unit, preset.allowedUnits).status !== 'valid'
               ? currentDraft
               : '';
           return;
         }
 
         if (currentDraft !== undefined) {
-          const parsedDraft = parseLoadValueText(currentDraft, unit);
+          const parsedDraft = parseLoadValueText(currentDraft, unit, preset.allowedUnits);
           if (
             parsedDraft.status === 'invalid' ||
             (parsedDraft.status === 'valid' &&
@@ -629,39 +633,43 @@ function LoadList({
   const handleLoadTypeChange = (item: LoadEntry, nextType: ProposedLoadType) => {
     const preset = getLoadTypePreset(nextType);
     const isBlank = item.inputValue === undefined && item.amps === 0;
+    const prevUnit: LoadInputUnit = item.inputUnit ?? 'A';
+    const unitSupported = preset.allowedUnits.includes(prevUnit);
+
     const patch: Partial<LoadEntry> = {
       loadType: nextType,
       demandFactorPercent: preset.defaultDemandFactorPercent,
       continuous: preset.continuous,
       loadManagedZero: false
     };
-    if (isDefaultPresetName(item.name)) {
+    if (item.name.trim() && isDefaultPresetName(item.name)) {
       patch.name = preset.defaultName[lang];
     }
     if (isDefaultPresetNote(item.notes)) {
       patch.notes = preset.defaultNote(jurisdictionId)[lang];
     }
-    if (isBlank) {
+    if (isBlank || !unitSupported) {
       // Keep blank (0 A) and adopt the new load type's intuitive unit so its typical placeholder updates cleanly.
       patch.inputUnit = preset.defaultInputUnit;
       patch.inputValue = undefined;
       patch.amps = 0;
+      setDraftValues((prev) => ({ ...prev, [item.id]: '' }));
     } else {
-      const unit: LoadInputUnit = item.inputUnit ?? 'A';
       const rawVal = item.inputValue ?? item.amps;
       const normalizedVal = preset.isRemoval ? Math.abs(rawVal) : rawVal < 0 && nextType !== 'custom' ? Math.abs(rawVal) : rawVal;
       patch.inputValue = normalizedVal;
-      patch.inputUnit = unit;
-      patch.amps = convertLoadInputToAmps(normalizedVal, unit, voltage);
+      patch.inputUnit = prevUnit;
+      patch.amps = convertLoadInputToAmps(normalizedVal, prevUnit, voltage);
     }
     onChange(item.id, patch);
   };
 
   const handleUnitChange = (item: LoadEntry, nextUnit: LoadInputUnit) => {
     const loadType: ProposedLoadType = item.loadType ?? 'custom';
+    const preset = getLoadTypePreset(loadType);
     const isRemoval = isRemovalLoadType(loadType);
     const currentDraft = draftValues[item.id] ?? '';
-    const parsed = parseLoadValueText(currentDraft, nextUnit);
+    const parsed = parseLoadValueText(currentDraft, nextUnit, preset.allowedUnits);
 
     if (item.inputValue === undefined && parsed.status !== 'valid') {
       // Still blank: just switch unit so the light-grey typical placeholder reflects the chosen unit.
@@ -751,12 +759,15 @@ function LoadList({
           const preset = getLoadTypePreset(loadType);
           const isRemoval = preset.isRemoval;
           const zeroControl = getZeroControlCopy(loadType, jurisdictionId);
-          const unit: LoadInputUnit = item.inputUnit ?? preset.defaultInputUnit;
+          const unit: LoadInputUnit = preset.allowedUnits.includes(item.inputUnit ?? preset.defaultInputUnit)
+            ? (item.inputUnit ?? preset.defaultInputUnit)
+            : preset.defaultInputUnit;
           const effAmps = effectiveLoadAmps(item);
           const effDf = effectiveDemandFactorPercent(item);
           const isNegativeEffective = effAmps < 0;
           const isBlank = item.inputValue === undefined && item.amps === 0;
           const signedConvertedAmps = isRemoval ? -Math.abs(item.amps) : item.amps;
+          const guide = preset.sizingGuide;
 
           return (
             <div
@@ -769,11 +780,56 @@ function LoadList({
                     : 'border-slate-200 bg-white'
               }`}
             >
-              {/* Row 1: Structured load type selector + Remove button */}
-              <div className="flex items-end justify-between gap-3">
-                <label className="min-w-0 flex-1 text-xs font-medium text-slate-600">
-                  <span className="block">{copy.calculator.loadTypeLabel}</span>
+              {/* Row 1: Structured load type selector + Sizing Guide InfoBubble + Remove button */}
+              <div className="flex items-end justify-between gap-2">
+                <div className="min-w-0 flex-1 text-xs font-medium text-slate-600">
+                  <div className="flex items-center justify-between gap-1">
+                    <label htmlFor={`load-type-${item.id}`} className="block">
+                      {copy.calculator.loadTypeLabel}
+                    </label>
+                    <InfoBubble
+                      label={`${copy.calculator.sizingGuideLabel} — ${preset.label[lang]}`}
+                      closeLabel={copy.mapper.closeHelp}
+                      panelClassName="w-[min(34rem,calc(100vw-2rem))]"
+                    >
+                      <div className="space-y-2.5 text-xs leading-5 text-slate-700">
+                        <p className="font-semibold text-[#0F2941]">{guide.title[lang]}</p>
+                        <p>{guide.intro[lang]}</p>
+                        <div className="overflow-x-auto rounded-lg border border-slate-200">
+                          <table className="w-full border-collapse text-left text-[11px]">
+                            <thead className="bg-slate-100 text-[#0F2941]">
+                              <tr>
+                                {guide.headers.map((header, hIdx) => (
+                                  <th key={hIdx} className="border-b border-slate-200 px-2 py-1.5 font-semibold">
+                                    {header[lang]}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {guide.rows.map((row, rIdx) => (
+                                <tr key={rIdx} className={rIdx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="border-b border-slate-100 px-2 py-1 text-slate-800">
+                                      {typeof cell === 'string' ? cell : cell[lang]}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {guide.highlight && (
+                          <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 font-medium text-emerald-950">
+                            {guide.highlight[lang]}
+                          </p>
+                        )}
+                        <p className="font-semibold text-amber-900">{guide.mcaReminder[lang]}</p>
+                      </div>
+                    </InfoBubble>
+                  </div>
                   <select
+                    id={`load-type-${item.id}`}
                     aria-label={copy.calculator.loadTypeLabel}
                     value={loadType}
                     onChange={(event) => handleLoadTypeChange(item, event.target.value as ProposedLoadType)}
@@ -785,7 +841,7 @@ function LoadList({
                       </option>
                     ))}
                   </select>
-                </label>
+                </div>
                 <button
                   type="button"
                   className="shrink-0 pb-2 text-xs font-semibold text-rose-600 hover:underline"
@@ -795,16 +851,16 @@ function LoadList({
                 </button>
               </div>
 
-              {/* Row 2: Load name + Value & Unit (supports A, kW, W and inline values like "5kW") */}
+              {/* Row 2: Manufacturer/Model label + Known Value & Device Unit (blank until entered) */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-start">
                 <label className="text-xs font-medium text-slate-600 sm:col-span-6">
                   <span className="block">{copy.calculator.loadNameLabel}</span>
                   <input
-                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400"
+                    className="mt-1 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:italic placeholder:text-slate-400"
                     aria-label={copy.calculator.loadNameLabel}
                     value={item.name}
                     onChange={(event) => onChange(item.id, { name: event.target.value })}
-                    placeholder={copy.calculator.loadPlaceholder}
+                    placeholder={preset.namePlaceholder[lang]}
                   />
                 </label>
 
@@ -827,12 +883,14 @@ function LoadList({
                       inputMode="decimal"
                       aria-label={isRemoval ? copy.calculator.removedValueLabel : copy.calculator.loadValueLabel}
                       placeholder={formatTypicalPlaceholder(loadType, unit, lang)}
-                      className="w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-right text-sm text-slate-900 placeholder:text-slate-400"
+                      className={`w-full min-w-0 rounded-lg border bg-white px-2.5 py-2 text-right text-sm text-slate-900 placeholder:italic placeholder:text-slate-400 ${
+                        isBlank && !item.loadManagedZero ? 'border-amber-300' : 'border-slate-200'
+                      }`}
                       value={draftValues[item.id] ?? ''}
                       onChange={(event) => {
                         const raw = event.target.value;
                         setDraftValues((prev) => ({ ...prev, [item.id]: raw }));
-                        const parsed = parseLoadValueText(raw, unit);
+                        const parsed = parseLoadValueText(raw, unit, preset.allowedUnits);
                         if (parsed.status === 'empty') {
                           onChange(item.id, { inputValue: undefined, amps: 0 });
                           return;
@@ -853,7 +911,7 @@ function LoadList({
                       }}
                       onBlur={() => {
                         const raw = draftValues[item.id] ?? '';
-                        const parsed = parseLoadValueText(raw, unit);
+                        const parsed = parseLoadValueText(raw, unit, preset.allowedUnits);
                         if (parsed.status === 'empty') {
                           setDraftValues((prev) => ({ ...prev, [item.id]: '' }));
                           return;
@@ -864,7 +922,6 @@ function LoadList({
                             : loadType === 'custom'
                               ? parsed.value
                               : Math.max(0, parsed.value);
-                          // Cleanly strip inline unit text (e.g. "5kW" -> "5") now that the unit dropdown shows "kW".
                           setDraftValues((prev) => ({ ...prev, [item.id]: normalized.toString() }));
                         }
                       }}
@@ -875,16 +932,22 @@ function LoadList({
                       onChange={(event) => handleUnitChange(item, event.target.value as LoadInputUnit)}
                       className="h-9 shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2 text-xs font-semibold text-slate-700"
                     >
-                      {LOAD_INPUT_UNITS.map((u) => (
+                      {preset.allowedUnits.map((u) => (
                         <option key={u} value={u}>
-                          {u}
+                          {formatUnitLabel(u, lang)}
                         </option>
                       ))}
                     </select>
                   </div>
                   {!isBlank && unit !== 'A' && (
-                    <p className="mt-1 text-right text-[11px] font-medium text-brand-700">
-                      {copy.calculator.convertedAmpsHint(signedConvertedAmps.toFixed(1), voltage)}
+                    <p
+                      className={`mt-1 text-right text-[11px] font-medium ${
+                        isScreeningUnit(unit) ? 'text-amber-800' : 'text-brand-700'
+                      }`}
+                    >
+                      {isScreeningUnit(unit)
+                        ? copy.calculator.screeningAmpsHint(signedConvertedAmps.toFixed(1))
+                        : copy.calculator.convertedAmpsHint(signedConvertedAmps.toFixed(1), voltage)}
                     </p>
                   )}
                   {isBlank && (
@@ -934,7 +997,13 @@ function LoadList({
 
               {/* Row 4: Jurisdiction-aware EVEMS / EMS / Interlock checkbox (sets contribution to 0 A) */}
               {zeroControl && (
-                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                <label
+                  className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${
+                    loadType === 'ev-charger'
+                      ? 'border-emerald-300 bg-emerald-50/70 font-medium text-emerald-950'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                >
                   <input
                     type="checkbox"
                     className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600"
@@ -953,16 +1022,18 @@ function LoadList({
                     className={`shrink-0 rounded-full px-2.5 py-0.5 font-semibold ${
                       item.loadManagedZero
                         ? 'bg-emerald-100 text-emerald-800'
-                        : isNegativeEffective
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-slate-100 text-slate-800'
+                        : isBlank
+                          ? 'bg-amber-50 text-amber-800'
+                          : isNegativeEffective
+                            ? 'bg-amber-100 text-amber-900'
+                            : 'bg-slate-100 text-slate-800'
                     }`}
                   >
-                    {copy.calculator.effectiveContribution}
-                    {copy.colon}
                     {item.loadManagedZero
-                      ? copy.calculator.zeroManagedBadge
-                      : `${effAmps.toFixed(1)} A`}
+                      ? `${copy.calculator.effectiveContribution}${copy.colon}${copy.calculator.zeroManagedBadge}`
+                      : isBlank
+                        ? copy.calculator.enterValueBadge
+                        : `${copy.calculator.effectiveContribution}${copy.colon}${effAmps.toFixed(1)} A`}
                   </span>
                 </div>
                 <p className="leading-relaxed text-slate-500">{preset.ruleGuidance[lang]}</p>

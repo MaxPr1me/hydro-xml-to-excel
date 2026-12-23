@@ -12,11 +12,14 @@ import {
 import { computePanelSummary, effectiveDemandFactorPercent, effectiveLoadAmps } from '../src/lib/calc.js';
 import {
   convertLoadInputToAmps,
+  estimateHeatPumpScreeningAmps,
+  EV_CHARGER_TABLE,
   formatTypicalPlaceholder,
   getLoadTypePreset,
   getZeroControlCopy,
   hasVerifiedGeneralEmsRule,
-  LOAD_INPUT_UNITS,
+  HEAT_PUMP_SCREENING_TABLE,
+  HEATING_KIT_TABLE,
   LOAD_TYPE_ORDER,
   LOAD_TYPE_PRESETS,
   parseLoadValueText
@@ -524,33 +527,75 @@ describe('structured proposed load types, EVEMS/EMS zero-control, and removed-lo
     assert.ok(frPdf.includes('-20.0'));
   });
 
-  it('converts A, kW, and W load inputs (including inline "5kW" / "5000W") and keeps blank typical placeholders at 0 A', () => {
-    // 5 kW baseboard heater at 240 V -> 5000 / 240 = 20.8333... A
+  it('converts A, kW, W, tons, and BTU/h inputs accurately, verifies all sizing guide tables, and keeps blank loads at 0 A', () => {
+    // 1. Exact Heat Pump screening table verification (all 9 rows in tons and BTU/h)
+    assert.strictEqual(HEAT_PUMP_SCREENING_TABLE.length, 9);
+    for (const row of HEAT_PUMP_SCREENING_TABLE) {
+      assert.strictEqual(estimateHeatPumpScreeningAmps(row.tons), row.suggestedScreeningAmps);
+      assert.strictEqual(convertLoadInputToAmps(row.tons, 'tons', 240), row.suggestedScreeningAmps);
+      assert.strictEqual(convertLoadInputToAmps(row.btuh, 'BTU/h', 240), row.suggestedScreeningAmps);
+    }
+    assert.strictEqual(convertLoadInputToAmps(3, 'tons', 240), 30);
+    assert.strictEqual(convertLoadInputToAmps(36_000, 'BTU/h', 240), 30);
+
+    // 2. Exact Heating Kit table verification (all 6 rows @ 240 V)
+    assert.strictEqual(HEATING_KIT_TABLE.length, 6);
+    for (const kit of HEATING_KIT_TABLE) {
+      const computed = convertLoadInputToAmps(kit.kw, 'kW', 240);
+      assert.strictEqual(Number(computed.toFixed(1)), kit.nominalAmps240V, `${kit.kw} kW`);
+    }
+
+    // 3. Exact EV charging table (10 rows, 3 columns — no charging power / typical breaker) + EVEMS highlight
+    assert.strictEqual(EV_CHARGER_TABLE.length, 10);
+    const evGuide = LOAD_TYPE_PRESETS['ev-charger'].sizingGuide;
+    assert.strictEqual(evGuide.headers.length, 3);
+    assert.ok(evGuide.highlight && evGuide.highlight.en.includes('EVEMS'));
+    assert.ok(evGuide.highlight && evGuide.highlight.fr.includes('SGEVÉ'));
+
+    // 4. Baseboard defaults to W (with kW & A available) and converts accurately
+    assert.strictEqual(LOAD_TYPE_PRESETS['removed-baseboards'].defaultInputUnit, 'W');
+    assert.strictEqual(LOAD_TYPE_PRESETS['electric-space-heating'].defaultInputUnit, 'W');
     assert.ok(Math.abs(convertLoadInputToAmps(5, 'kW', 240) - 5000 / 240) < 1e-12);
     assert.ok(Math.abs(convertLoadInputToAmps(5000, 'W', 240) - 5000 / 240) < 1e-12);
     assert.ok(Math.abs(convertLoadInputToAmps(5, 'kW', 208) - 5000 / 208) < 1e-12);
     assert.strictEqual(convertLoadInputToAmps(25, 'A', 240), 25);
 
-    // Inline unit parsing (e.g. "5kW", "5 kW", "5,5 kW", "5000W", "32 A", "-5kW", blank, and partial typing)
-    assert.deepStrictEqual(parseLoadValueText('5kW', 'A'), {
+    // 5. Inline unit parsing across A, kW, W, tons, BTU/h, thousands commas, and French decimals
+    assert.deepStrictEqual(parseLoadValueText('3 tons', 'A', LOAD_TYPE_PRESETS['heat-pump'].allowedUnits), {
+      status: 'valid',
+      value: 3,
+      unit: 'tons',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('2,5 tonnes', 'A', LOAD_TYPE_PRESETS['heat-pump'].allowedUnits), {
+      status: 'valid',
+      value: 2.5,
+      unit: 'tons',
+      unitExplicit: true
+    });
+    assert.deepStrictEqual(parseLoadValueText('36,000 BTU/h', 'A', LOAD_TYPE_PRESETS['heat-pump'].allowedUnits), {
+      status: 'valid',
+      value: 36_000,
+      unit: 'BTU/h',
+      unitExplicit: true
+    });
+    // Disallowed unit (e.g. tons on baseboards) is rejected cleanly
+    assert.deepStrictEqual(parseLoadValueText('3 tons', 'W', LOAD_TYPE_PRESETS['removed-baseboards'].allowedUnits), {
+      status: 'invalid'
+    });
+    assert.deepStrictEqual(parseLoadValueText('5kW', 'W'), {
       status: 'valid',
       value: 5,
       unit: 'kW',
       unitExplicit: true
     });
-    assert.deepStrictEqual(parseLoadValueText('5 kW', 'A'), {
-      status: 'valid',
-      value: 5,
-      unit: 'kW',
-      unitExplicit: true
-    });
-    assert.deepStrictEqual(parseLoadValueText('5,5 kW', 'A'), {
+    assert.deepStrictEqual(parseLoadValueText('5,5 kW', 'W'), {
       status: 'valid',
       value: 5.5,
       unit: 'kW',
       unitExplicit: true
     });
-    assert.deepStrictEqual(parseLoadValueText('5000W', 'kW'), {
+    assert.deepStrictEqual(parseLoadValueText('5,000 W', 'kW'), {
       status: 'valid',
       value: 5000,
       unit: 'W',
@@ -568,37 +613,32 @@ describe('structured proposed load types, EVEMS/EMS zero-control, and removed-lo
       unit: 'kW',
       unitExplicit: true
     });
-    assert.deepStrictEqual(parseLoadValueText('25', 'A'), {
-      status: 'valid',
-      value: 25,
-      unit: 'A',
-      unitExplicit: false
-    });
-    assert.deepStrictEqual(parseLoadValueText('', 'kW'), { status: 'empty' });
-    assert.deepStrictEqual(parseLoadValueText('-', 'kW'), { status: 'empty' });
-    assert.deepStrictEqual(parseLoadValueText('5k', 'A'), { status: 'invalid' });
+    assert.deepStrictEqual(parseLoadValueText('', 'W'), { status: 'empty' });
+    assert.deepStrictEqual(parseLoadValueText('5k', 'W'), { status: 'invalid' });
 
-    // Every preset exposes bilingual typical placeholders across A, kW, and W (non-empty)
+    // 6. Every preset has bilingual sizing guide, MCA reminder, namePlaceholder, and typical placeholders for allowedUnits
     for (const id of LOAD_TYPE_ORDER) {
       const preset = getLoadTypePreset(id);
-      assert.ok(LOAD_INPUT_UNITS.includes(preset.defaultInputUnit), id);
-      for (const u of LOAD_INPUT_UNITS) {
+      assert.ok(preset.allowedUnits.includes('A'), `${id} must allow Amps`);
+      assert.ok(preset.allowedUnits.includes(preset.defaultInputUnit), `${id} default unit must be allowed`);
+      assert.ok(preset.namePlaceholder.en.length > 0 && preset.namePlaceholder.fr.length > 0, id);
+      assert.ok(preset.sizingGuide.rows.length >= 2, `${id} sizing guide rows`);
+      assert.ok(preset.sizingGuide.mcaReminder.en.includes('MCA'), `${id} EN MCA reminder`);
+      assert.ok(preset.sizingGuide.mcaReminder.fr.includes('MCA'), `${id} FR MCA reminder`);
+      for (const u of preset.allowedUnits) {
         assert.ok(formatTypicalPlaceholder(id, u, 'en').startsWith('e.g. '), `${id}/${u}/en`);
         assert.ok(formatTypicalPlaceholder(id, u, 'fr').startsWith('ex. '), `${id}/${u}/fr`);
       }
     }
-    assert.strictEqual(LOAD_TYPE_PRESETS['removed-baseboards'].defaultInputUnit, 'kW');
-    assert.strictEqual(formatTypicalPlaceholder('removed-baseboards', 'kW', 'en'), 'e.g. 5 kW');
-    assert.strictEqual(formatTypicalPlaceholder('removed-baseboards', 'kW', 'fr'), 'ex. 5 kW');
 
-    // Blank newly added load contributes 0 A (typical placeholder never leaks into calculation)
+    // 7. Blank newly added load contributes 0 A and is excluded from PDF loadRows
     const blankInputs: PanelInputs = {
       ...baseInputs('ON'),
       newLoads: [
         {
           id: 'blank-hp',
           loadType: 'heat-pump',
-          name: 'Heat pump (MCA)',
+          name: '',
           amps: 0,
           inputValue: undefined,
           inputUnit: 'A',
@@ -610,6 +650,36 @@ describe('structured proposed load types, EVEMS/EMS zero-control, and removed-lo
     const blankSummary = computePanelSummary(blankInputs, 40);
     assert.strictEqual(blankSummary.proposedLoadsAmps, 0);
     assert.strictEqual(blankSummary.totalAugmentedAmps, 50); // 40 * 1.25 only
-    assert.strictEqual(blankSummary.availableMarginAmps, 50);
+    const blankModel = buildEngineeringReportModel({ analysis, jurisdictionId: 'ON', inputs: blankInputs, lang: 'en' });
+    assert.strictEqual(blankModel.loadRows.filter((r) => r.kind === 'proposed').length, 0);
+
+    // 8. 3-ton HP screening input converts to 30 A, falls back to "Heat pump" when name is empty, and adds MCA verification bullet
+    const screeningModel = buildEngineeringReportModel({
+      analysis,
+      jurisdictionId: 'ON',
+      inputs: {
+        ...baseInputs('ON'),
+        newLoads: [
+          {
+            id: 'hp-3ton',
+            loadType: 'heat-pump',
+            name: '',
+            amps: convertLoadInputToAmps(3, 'tons', 240),
+            inputValue: 3,
+            inputUnit: 'tons',
+            continuous: true,
+            demandFactorPercent: 100
+          }
+        ]
+      },
+      lang: 'en'
+    });
+    const hpRow = screeningModel.loadRows.find((r) => r.kind === 'proposed');
+    assert.ok(hpRow);
+    assert.strictEqual(hpRow.name, 'Heat pump');
+    assert.strictEqual(hpRow.effectiveAmps, 30);
+    assert.ok(hpRow.notes.includes('3 tons'));
+    assert.ok(hpRow.notes.includes('MCA'));
+    assert.ok(screeningModel.verificationItems.some((v) => v.includes('nameplate MCA')));
   });
 });

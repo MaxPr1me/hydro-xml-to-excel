@@ -3,6 +3,7 @@ import { AnalysisState, JurisdictionId, PanelInputs, ReportAdminPrefill } from '
 import type { PanelCalculationSummary } from '../lib/calc';
 import { effectiveDemandFactorPercent, effectiveLoadAmps } from '../lib/calc';
 import { getJurisdiction } from '../lib/jurisdictions';
+import { formatUnitLabel, getLoadTypePreset } from '../lib/loadRules';
 import { tryComputeDemandStats } from '../lib/parse';
 import { buildEngineeringReportModel } from '../lib/reportModel';
 import { buildEngineeringPdfBlob } from '../lib/pdfReport';
@@ -139,39 +140,48 @@ export default function ReportCard({
 
       <div className="rounded-xl border border-slate-200 p-4">
         <p className="text-xs uppercase tracking-wide text-slate-500">{copy.calculator.proposedLoads}</p>
-        {verdict.proposedLoads.length ? (
-          <ul className="mt-2 space-y-1.5 text-sm text-slate-700">
-            {verdict.proposedLoads.map((load, index) => {
-              const df = effectiveDemandFactorPercent(load);
-              const eff = effectiveLoadAmps(load);
-              return (
-                <li key={`${load.name}-${index}`} className="flex flex-wrap items-center justify-between gap-2">
-                  <span>
-                    {load.name?.trim() || copy.report.loadFallback}
-                    {load.inputValue !== undefined && load.inputUnit && load.inputUnit !== 'A' ? (
-                      <span className="ml-1.5 text-xs text-slate-500">
-                        ({load.inputValue} {load.inputUnit})
-                      </span>
-                    ) : null}
-                    {load.loadManagedZero ? (
-                      <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-800">
-                        {copy.calculator.zeroManagedBadge}
-                      </span>
-                    ) : df !== 100 ? (
-                      <span className="ml-1.5 text-xs text-slate-500">({df}%)</span>
-                    ) : null}
-                    {load.notes?.trim() ? <span className="ml-2 text-xs text-slate-500">— {load.notes.trim()}</span> : null}
-                  </span>
-                  <span className={`font-semibold ${eff < 0 ? 'text-amber-800' : 'text-slate-900'}`}>
-                    {eff.toFixed(1)} A
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-slate-600">{copy.report.noLoads}</p>
-        )}
+        {(() => {
+          const activeLoads = verdict.proposedLoads.filter(
+            (load) => !(load.inputValue === undefined && load.amps === 0 && !load.loadManagedZero)
+          );
+          if (!activeLoads.length) {
+            return <p className="mt-2 text-sm text-slate-600">{copy.report.noLoads}</p>;
+          }
+          return (
+            <ul className="mt-2 space-y-1.5 text-sm text-slate-700">
+              {activeLoads.map((load, index) => {
+                const df = effectiveDemandFactorPercent(load);
+                const eff = effectiveLoadAmps(load);
+                const displayName =
+                  load.name?.trim() ||
+                  (load.loadType ? getLoadTypePreset(load.loadType).defaultName[lang] : copy.report.loadFallback);
+                return (
+                  <li key={`${displayName}-${index}`} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {displayName}
+                      {load.inputValue !== undefined && load.inputUnit && load.inputUnit !== 'A' ? (
+                        <span className="ml-1.5 text-xs text-slate-500">
+                          ({load.inputValue} {formatUnitLabel(load.inputUnit, lang)})
+                        </span>
+                      ) : null}
+                      {load.loadManagedZero ? (
+                        <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-800">
+                          {copy.calculator.zeroManagedBadge}
+                        </span>
+                      ) : df !== 100 ? (
+                        <span className="ml-1.5 text-xs text-slate-500">({df}%)</span>
+                      ) : null}
+                      {load.notes?.trim() ? <span className="ml-2 text-xs text-slate-500">— {load.notes.trim()}</span> : null}
+                    </span>
+                    <span className={`font-semibold ${eff < 0 ? 'text-amber-800' : 'text-slate-900'}`}>
+                      {eff.toFixed(1)} A
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          );
+        })()}
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4" data-export-exclude="true">

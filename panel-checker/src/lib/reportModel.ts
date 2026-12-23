@@ -22,7 +22,7 @@ import {
   type CompatibleWordingOption,
   type JurisdictionConfig
 } from './jurisdictions';
-import { getLoadTypePreset, getZeroControlCopy } from './loadRules';
+import { formatUnitLabel, getLoadTypePreset, getZeroControlCopy, isScreeningUnit } from './loadRules';
 import { tryComputeDemandStats } from './parse';
 import { convertToKwh } from './units';
 
@@ -488,16 +488,25 @@ export function buildEngineeringReportModel(options: {
   let hasRemovalCredit = false;
   let hasZeroControlledLoad = false;
   let hasAhjDependentEms = false;
+  let hasScreeningEstimate = false;
 
-  inputs.newLoads.forEach((load) => {
+  const activeProposedLoads = inputs.newLoads.filter(
+    (load) => !(load.inputValue === undefined && load.amps === 0 && !load.loadManagedZero)
+  );
+
+  activeProposedLoads.forEach((load) => {
     const df = effectiveDemandFactorPercent(load);
     const baseAmps = signedLoadBaseAmps(load);
     const effAmps = effectiveLoadAmps(load);
     const preset = getLoadTypePreset(load.loadType);
     const zeroCopy = load.loadManagedZero ? getZeroControlCopy(load.loadType, jurisdictionId) : null;
+    const usedScreening = Boolean(load.inputValue !== undefined && isScreeningUnit(load.inputUnit));
 
     if (effAmps < 0) {
       hasRemovalCredit = true;
+    }
+    if (usedScreening) {
+      hasScreeningEstimate = true;
     }
     if (load.loadManagedZero) {
       hasZeroControlledLoad = true;
@@ -514,9 +523,13 @@ export function buildEngineeringReportModel(options: {
           ? 'Gestion de charge / verrouillage -> 0 A'
           : 'Load managed / interlocked -> 0 A';
       const nameplateStr = `${Math.abs(baseAmps).toFixed(1)} A`;
-      noteText = load.notes?.trim()
-        ? `${nameplateStr} · ${rulePart}`
-        : `${nameplateStr} · ${rulePart}`;
+      noteText = `${nameplateStr} · ${rulePart}`;
+    } else if (usedScreening && load.inputUnit && load.inputValue !== undefined) {
+      const uLabel = formatUnitLabel(load.inputUnit, lang);
+      noteText =
+        lang === 'fr'
+          ? `${load.inputValue} ${uLabel} (présélection) — confirmer MCA`
+          : `${load.inputValue} ${uLabel} (screening) — confirm MCA`;
     } else if (effAmps < 0) {
       noteText =
         load.notes?.trim() ||
@@ -527,9 +540,13 @@ export function buildEngineeringReportModel(options: {
         (load.loadType ? preset.defaultNote(jurisdictionId)[lang] : lang === 'fr' ? 'Charge ajoutée' : 'Proposed addition');
     }
 
+    const rowName =
+      load.name.trim() ||
+      (load.loadType ? preset.defaultName[lang] : lang === 'fr' ? 'Charge proposée' : 'Proposed load');
+
     loadRows.push({
       kind: 'proposed',
-      name: load.name.trim() || (lang === 'fr' ? 'Charge proposée' : 'Proposed load'),
+      name: rowName,
       demandFactorPercent: df,
       nameplateAmps: baseAmps,
       effectiveAmps: effAmps,
@@ -581,6 +598,13 @@ export function buildEngineeringReportModel(options: {
   }
 
   const verificationItems = jurisdiction.verificationChecklist.map((item) => item[lang]);
+  if (hasScreeningEstimate) {
+    verificationItems.unshift(
+      lang === 'fr'
+        ? 'Valeurs de présélection (tonnes / BTU/h) : remplacer par le MCA exact figurant sur la plaque signalétique de l’appareil installé avant le permis.'
+        : 'Capacity screening estimate (tons / BTU/h): replace with the exact nameplate MCA of the selected equipment before permit submission.'
+    );
+  }
   if (hasZeroControlledLoad) {
     verificationItems.unshift(
       hasAhjDependentEms
@@ -610,10 +634,12 @@ export function buildEngineeringReportModel(options: {
     );
   }
 
-  const autoDescription = inputs.newLoads.length
-    ? inputs.newLoads
+  const autoDescription = activeProposedLoads.length
+    ? activeProposedLoads
         .map((l) => {
-          const label = l.name.trim() || (lang === 'fr' ? 'Charge' : 'Load');
+          const label =
+            l.name.trim() ||
+            (l.loadType ? getLoadTypePreset(l.loadType).defaultName[lang] : lang === 'fr' ? 'Charge' : 'Load');
           if (l.loadManagedZero) {
             return lang === 'fr'
               ? `${label} (${Math.abs(l.amps).toFixed(1)} A, contrôlée/verrouillée -> 0 A)`
