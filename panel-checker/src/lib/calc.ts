@@ -1,19 +1,53 @@
-import { LoadEntry, PanelInputs, PanelVerdict } from '../types';
+import { IntervalDatum, LoadEntry, PanelInputs, PanelVerdict } from '../types';
 
-export function diversifiedLoad(loads: LoadEntry[]): number {
-  return loads.reduce((sum, load) => sum + load.amps, 0);
+export function effectiveDemandFactorPercent(load: Pick<LoadEntry, 'demandFactorPercent'>): number {
+  const factor = load.demandFactorPercent;
+  if (typeof factor !== 'number' || !Number.isFinite(factor)) {
+    return 100;
+  }
+  return Math.max(0, Math.min(200, factor));
 }
 
-export function calculateVerdict(inputs: PanelInputs, demandAmps: number): PanelVerdict {
-  const existing = diversifiedLoad(inputs.existingLoads);
-  const adjustedExisting = inputs.existingAdjustmentEnabled
-    ? existing * (inputs.existingAdjustmentPercent / 100)
-    : existing;
-  const additions = diversifiedLoad(inputs.newLoads);
-  const diversified = Math.max(adjustedExisting, demandAmps) + additions;
-  const limitingBreaker = Math.min(inputs.mainBreaker, inputs.serviceRating);
-  const effectiveBreaker = limitingBreaker * (inputs.breakerLoadingEnabled ? inputs.breakerLoadingPercent / 100 : 1);
-  const available = effectiveBreaker - diversified;
+export function effectiveLoadAmps(load: Pick<LoadEntry, 'amps' | 'demandFactorPercent'>): number {
+  return load.amps * (effectiveDemandFactorPercent(load) / 100);
+}
+
+export function diversifiedLoad(loads: LoadEntry[]): number {
+  return loads.reduce((sum, load) => sum + effectiveLoadAmps(load), 0);
+}
+
+export interface PanelCalculationSummary {
+  baselineDemandAmps: number;
+  rawExistingAmps: number;
+  effectiveAdjustmentPercent: number;
+  adjustedExistingAmps: number;
+  evaluatedExistingAmps: number;
+  proposedLoadsAmps: number;
+  totalAugmentedAmps: number;
+  totalAugmentedKw: number;
+  limitingBreakerAmps: number;
+  effectiveBreakerPercent: number;
+  effectiveCapacityAmps: number;
+  effectiveCapacityKw: number;
+  availableMarginAmps: number;
+  utilizationPercent: number;
+  serviceUpgradeNeeded: boolean;
+  verdict: PanelVerdict;
+}
+
+export function computePanelSummary(inputs: PanelInputs, demandAmps: number): PanelCalculationSummary {
+  const rawExistingAmps = diversifiedLoad(inputs.existingLoads);
+  const effectiveAdjustmentPercent = inputs.existingAdjustmentEnabled ? inputs.existingAdjustmentPercent : 100;
+  const adjustedExistingAmps = rawExistingAmps * (effectiveAdjustmentPercent / 100);
+  const evaluatedExistingAmps = Math.max(adjustedExistingAmps, demandAmps);
+  const proposedLoadsAmps = diversifiedLoad(inputs.newLoads);
+  const totalAugmentedAmps = evaluatedExistingAmps + proposedLoadsAmps;
+  const limitingBreakerAmps = Math.min(inputs.mainBreaker, inputs.serviceRating);
+  const effectiveBreakerPercent = inputs.breakerLoadingEnabled ? inputs.breakerLoadingPercent : 100;
+  const effectiveCapacityAmps = limitingBreakerAmps * (effectiveBreakerPercent / 100);
+  const availableMarginAmps = effectiveCapacityAmps - totalAugmentedAmps;
+  const utilizationPercent =
+    effectiveCapacityAmps > 0 ? (totalAugmentedAmps / effectiveCapacityAmps) * 100 : totalAugmentedAmps > 0 ? 100 : 0;
 
   let status: PanelVerdict['status'] = 'OK';
   let message = 'Demand appears to be within the main breaker allowance.';
@@ -25,22 +59,58 @@ export function calculateVerdict(inputs: PanelInputs, demandAmps: number): Panel
     message = 'Service size increase required to match the main breaker rating.';
   }
 
-  if (available < 0 && !serviceUpgradeNeeded) {
+  if (availableMarginAmps < 0 && !serviceUpgradeNeeded) {
     status = 'Upgrade';
     message = 'Calculated load exceeds the effective main breaker capacity; consider an upgrade.';
   }
 
-  return {
-    diversifiedLoad: diversified,
-    availableMargin: available,
+  const verdict: PanelVerdict = {
+    diversifiedLoad: totalAugmentedAmps,
+    availableMargin: availableMarginAmps,
     status,
     message,
     proposedLoads: inputs.newLoads.map((load: LoadEntry) => ({
       name: load.name,
       amps: load.amps,
-      continuous: load.continuous
+      continuous: load.continuous,
+      demandFactorPercent: effectiveDemandFactorPercent(load),
+      notes: load.notes
     }))
   };
+
+  return {
+    baselineDemandAmps: demandAmps,
+    rawExistingAmps,
+    effectiveAdjustmentPercent,
+    adjustedExistingAmps,
+    evaluatedExistingAmps,
+    proposedLoadsAmps,
+    totalAugmentedAmps,
+    totalAugmentedKw: (totalAugmentedAmps * inputs.voltage) / 1000,
+    limitingBreakerAmps,
+    effectiveBreakerPercent,
+    effectiveCapacityAmps,
+    effectiveCapacityKw: (effectiveCapacityAmps * inputs.voltage) / 1000,
+    availableMarginAmps,
+    utilizationPercent,
+    serviceUpgradeNeeded,
+    verdict
+  };
+}
+
+export function calculateVerdict(inputs: PanelInputs, demandAmps: number): PanelVerdict {
+  return computePanelSummary(inputs, demandAmps).verdict;
+}
+
+export function provenDemandAmps(records: IntervalDatum[]): number {
+  if (!records.length) return 0;
+  let peak = 0;
+  for (let i = 0; i < records.length; i += 1) {
+    if (records[i].amps > peak) {
+      peak = records[i].amps;
+    }
+  }
+  return Number(peak.toFixed(1));
 }
 
 export function defaultPanelInputs(): PanelInputs {

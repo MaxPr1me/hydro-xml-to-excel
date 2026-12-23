@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import Uploader from '../components/Uploader';
+import Uploader, { type UploadMetadata } from '../components/Uploader';
 import Mapper from '../components/Mapper';
-import { AnalysisState, CsvPreview, IntervalDatum, UploadMode } from '../types';
+import JurisdictionSelector from '../components/JurisdictionSelector';
+import { AnalysisState, CsvPreview, JurisdictionId, UploadMode } from '../types';
 import type { MappingResult } from '../lib/parse';
 import { useI18n } from '../content/i18n';
 import { convertToAmps } from '../lib/units';
@@ -12,11 +13,14 @@ import {
 } from '../analytics';
 
 interface Props {
+  jurisdictionId: JurisdictionId;
+  onJurisdictionChange: (next: JurisdictionId) => void;
   onAnalysisReady: (analysis: AnalysisState) => void;
 }
 
-export default function Home({ onAnalysisReady }: Props) {
+export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisReady }: Props) {
   const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const [uploadMeta, setUploadMeta] = useState<UploadMetadata | undefined>(undefined);
   const [result, setResult] = useState<MappingResult | null>(null);
   const [manualPeakKwh, setManualPeakKwh] = useState('');
   const [manualCadence, setManualCadence] = useState(60);
@@ -38,13 +42,15 @@ export default function Home({ onAnalysisReady }: Props) {
     });
   };
 
-  const handlePreview = (parsed: CsvPreview) => {
+  const handlePreview = (parsed: CsvPreview, meta?: UploadMetadata) => {
     setPreview(parsed);
+    setUploadMeta(meta);
     setResult(null);
   };
 
   const handleUploadReset = () => {
     setPreview(null);
+    setUploadMeta(undefined);
     setResult(null);
   };
 
@@ -52,15 +58,30 @@ export default function Home({ onAnalysisReady }: Props) {
     setResult(mappingResult);
     trackMapping(mappingResult, uploadMode);
     trackAnalysisRun({ mode: toAnalyticsMode(uploadMode), method: 'verified', hasData: true });
-    onAnalysisReady({ source: 'file', data: mappingResult.data, mode: uploadMode });
+    onAnalysisReady({
+      source: 'file',
+      data: mappingResult.data,
+      mode: uploadMode,
+      sourceFileName: uploadMeta?.fileName,
+      sourceFormat: uploadMeta?.format,
+      parseWarning: uploadMeta?.warning
+    });
   };
 
-  const handleParsedData = (mappingResult: MappingResult) => {
+  const handleParsedData = (mappingResult: MappingResult, meta?: UploadMetadata) => {
     setPreview(null);
+    setUploadMeta(meta);
     setResult(mappingResult);
     trackMapping(mappingResult, uploadMode);
     trackAnalysisRun({ mode: toAnalyticsMode(uploadMode), method: 'verified', hasData: true });
-    onAnalysisReady({ source: 'file', data: mappingResult.data, mode: uploadMode });
+    onAnalysisReady({
+      source: 'file',
+      data: mappingResult.data,
+      mode: uploadMode,
+      sourceFileName: meta?.fileName,
+      sourceFormat: meta?.format,
+      parseWarning: meta?.warning
+    });
   };
 
   const handleManualSubmit = () => {
@@ -90,7 +111,11 @@ export default function Home({ onAnalysisReady }: Props) {
   const handleModeChange = (mode: UploadMode) => {
     setUploadMode(mode);
     setPreview(null);
+    setUploadMeta(undefined);
     setResult(null);
+    if (mode === 'ns-power-smoc' && jurisdictionId === 'CEC') {
+      onJurisdictionChange('NS');
+    }
     trackModeSelected(toAnalyticsMode(mode));
   };
 
@@ -110,6 +135,13 @@ export default function Home({ onAnalysisReady }: Props) {
           </ul>
         </div>
       </section>
+
+      <JurisdictionSelector
+        jurisdictionId={jurisdictionId}
+        onChange={onJurisdictionChange}
+        variant="home"
+        uploadMode={uploadMode}
+      />
 
       <Uploader
         mode={uploadMode}

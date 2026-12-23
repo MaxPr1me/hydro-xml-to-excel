@@ -1,21 +1,29 @@
 import DemandChart from '../components/DemandChart';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import PanelCalculator from '../components/PanelCalculator';
 import ReportCard from '../components/ReportCard';
-import { AnalysisState, PanelVerdict } from '../types';
+import JurisdictionSelector from '../components/JurisdictionSelector';
+import { AnalysisState, JurisdictionId, PanelInputs } from '../types';
+import type { PanelCalculationSummary } from '../lib/calc';
 import { useI18n } from '../content/i18n';
 
 interface Props {
   analysis: AnalysisState;
+  jurisdictionId: JurisdictionId;
+  onJurisdictionChange: (next: JurisdictionId) => void;
 }
 
-export default function Results({ analysis }: Props) {
+export default function Results({ analysis, jurisdictionId, onJurisdictionChange }: Props) {
   const { copy } = useI18n();
-  const [verdict, setVerdict] = useState<PanelVerdict | null>(null);
+  const [calcState, setCalcState] = useState<{ inputs: PanelInputs; summary: PanelCalculationSummary } | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
   const demandSectionRef = useRef<HTMLElement | null>(null);
   const reportSectionRef = useRef<HTMLElement | null>(null);
   const panelSectionRef = useRef<HTMLElement | null>(null);
+
+  const handleCalculationChange = useCallback((inputs: PanelInputs, summary: PanelCalculationSummary) => {
+    setCalcState({ inputs, summary });
+  }, []);
 
   const hasIntervalData = analysis.source === 'file' && analysis.data.length > 0;
   const manualMode = analysis.source === 'manual' && !!analysis.manualPeak;
@@ -33,6 +41,13 @@ export default function Results({ analysis }: Props) {
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-10">
+      <JurisdictionSelector
+        jurisdictionId={jurisdictionId}
+        onChange={onJurisdictionChange}
+        variant="results"
+        uploadMode={analysis.mode ?? 'flexible'}
+      />
+
       {hasIntervalData ? (
         <DemandChart data={analysis.data} chartRef={chartRef} sectionRef={demandSectionRef} />
       ) : (
@@ -52,20 +67,24 @@ export default function Results({ analysis }: Props) {
         </div>
       )}
       <section className="space-y-6">
-        <PanelCalculator analysis={analysis} onVerdictChange={setVerdict} sectionRef={panelSectionRef} />
+        <PanelCalculator
+          analysis={analysis}
+          jurisdictionId={jurisdictionId}
+          onCalculationChange={handleCalculationChange}
+          sectionRef={panelSectionRef}
+        />
         {manualMode && (
           <div className="rounded-2xl border border-amber-500 bg-amber-50 p-4 text-sm text-amber-900">
             {copy.results.manualBanner}
           </div>
         )}
-        {verdict && (
+        {calcState && (
           <ReportCard
             analysis={analysis}
-            verdict={verdict}
+            jurisdictionId={jurisdictionId}
+            panelInputs={calcState.inputs}
+            summary={calcState.summary}
             reportSectionRef={reportSectionRef}
-            demandSectionRef={demandSectionRef}
-            panelSectionRef={panelSectionRef}
-            chartRef={chartRef}
           />
         )}
       </section>

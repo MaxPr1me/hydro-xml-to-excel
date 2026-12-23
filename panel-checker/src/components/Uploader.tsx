@@ -15,13 +15,19 @@ import type { ExcelWorkerResponse } from '../workers/excelParser';
 import { trackAnalysisError, trackFileUpload } from '../analytics';
 import { useI18n } from '../content/i18n';
 
+export interface UploadMetadata {
+  fileName?: string;
+  format?: 'csv' | 'excel' | 'xml';
+  warning?: string;
+}
+
 interface Props {
   mode: UploadMode;
   onModeChange: (mode: UploadMode) => void;
   onUploadStart?: () => void;
   onUploadError?: () => void;
-  onPreview: (preview: CsvPreview) => void;
-  onParsedData: (result: MappingResult) => void;
+  onPreview: (preview: CsvPreview, meta?: UploadMetadata) => void;
+  onParsedData: (result: MappingResult, meta?: UploadMetadata) => void;
 }
 
 export default function Uploader({ mode, onModeChange, onUploadStart, onUploadError, onPreview, onParsedData }: Props) {
@@ -162,29 +168,31 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
         const result = await parseExcelOffThread(await readFileBuffer(file));
         if (uploadSessionRef.current !== sessionId) return;
         setPerformanceWarning(result.warning ?? null);
-        if (mode === 'ns-power-smoc') onParsedData(parseNsPowerSmocRows(result.preview.columns, result.preview.rows));
-        else onPreview(result.preview);
+        const meta: UploadMetadata = { fileName: file.name, format: 'excel', warning: result.warning };
+        if (mode === 'ns-power-smoc') onParsedData(parseNsPowerSmocRows(result.preview.columns, result.preview.rows), meta);
+        else onPreview(result.preview, meta);
       } else if (format === 'csv') {
         const preview = parseCsv(await file.text());
         if (uploadSessionRef.current !== sessionId) return;
-        onPreview(preview);
+        onPreview(preview, { fileName: file.name, format: 'csv' });
       } else {
         setStatusMessage('Parsing XML data…');
         const preview = parseGreenButtonXml(await file.text());
         if (uploadSessionRef.current !== sessionId) return;
+        const meta: UploadMetadata = { fileName: file.name, format: 'xml' };
         const mapping = resolveKnownXmlMapping(preview);
         if (mapping) {
           try {
             const mapped = mapRecords(preview, mapping);
             setStatusMessage('Recognized XML format — skipping manual mapping.');
-            onParsedData(mapped);
+            onParsedData(mapped, meta);
           } catch (err) {
             setError((err as Error).message || 'We could not auto-map the XML file. Map the columns manually to continue.');
-            onPreview(preview);
+            onPreview(preview, meta);
           }
         } else {
           setError('XML parsed, but we could not detect the timestamp and kWh fields. Map them manually to continue.');
-          onPreview(preview);
+          onPreview(preview, meta);
         }
       }
     } catch (err) {

@@ -2,37 +2,49 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import Home from './pages/Home';
 import Results from './pages/Results';
-import { AnalysisState } from './types';
+import { AnalysisState, JurisdictionId } from './types';
 import { I18nContext, Language, localizeError, translations } from './content/i18n';
 import { initAnalytics, trackToolLoaded } from './analytics';
 import { buildLicenseUrl } from './utils/repoLinks';
 import { applySeo } from './lib/seo';
+import { DEFAULT_JURISDICTION_ID, isJurisdictionId } from './lib/jurisdictions';
 import ErrorBoundary from './components/ErrorBoundary';
 
 const LANG_STORAGE_KEY = 'spark-lang';
+const JURISDICTION_STORAGE_KEY = 'spark-jurisdiction';
 
-// Storage can throw when blocked (privacy modes, disabled site data); language persistence is optional.
-function readStoredLanguage() {
+// Storage can throw when blocked (privacy modes, disabled site data); persistence is optional.
+function readStoredValue(key: string) {
   try {
-    return localStorage.getItem(LANG_STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function storeLanguage(lang: Language) {
+function storeValue(key: string, value: string) {
   try {
-    localStorage.setItem(LANG_STORAGE_KEY, lang);
+    localStorage.setItem(key, value);
   } catch {
-    // Ignore: the ?lang= query parameter still carries the choice.
+    // Ignore: in-memory state still carries the selection.
   }
 }
 
 export default function App() {
   const [analysis, setAnalysis] = useState<AnalysisState>({ source: 'none', data: [] });
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialLang = (searchParams.get('lang') as Language) || (readStoredLanguage() as Language) || 'en';
+  const initialLang = (searchParams.get('lang') as Language) || (readStoredValue(LANG_STORAGE_KEY) as Language) || 'en';
   const [lang, setLang] = useState<Language>(initialLang === 'fr' ? 'fr' : 'en');
+
+  const queryJurisdiction = searchParams.get('jurisdiction')?.toUpperCase();
+  const storedJurisdiction = readStoredValue(JURISDICTION_STORAGE_KEY)?.toUpperCase();
+  const initialJurisdiction: JurisdictionId = isJurisdictionId(queryJurisdiction)
+    ? queryJurisdiction
+    : isJurisdictionId(storedJurisdiction)
+      ? storedJurisdiction
+      : DEFAULT_JURISDICTION_ID;
+  const [jurisdictionId, setJurisdictionId] = useState<JurisdictionId>(initialJurisdiction);
+
   const navigate = useNavigate();
   const location = useLocation();
   const sparkLogoUrl = `${import.meta.env.BASE_URL}spark-logo.svg`;
@@ -44,18 +56,22 @@ export default function App() {
     trackToolLoaded();
   }, []);
 
-
   useEffect(() => {
     applySeo(lang, location.pathname);
   }, [lang, location.pathname]);
 
   useEffect(() => {
-    storeLanguage(lang);
+    storeValue(LANG_STORAGE_KEY, lang);
     const next = new URLSearchParams(searchParams);
     next.set('lang', lang);
     setSearchParams(next, { replace: true });
     document.documentElement.lang = lang === 'fr' ? 'fr-CA' : 'en-CA';
   }, [lang, searchParams, setSearchParams]);
+
+  const handleJurisdictionChange = useCallback((next: JurisdictionId) => {
+    setJurisdictionId(next);
+    storeValue(JURISDICTION_STORAGE_KEY, next);
+  }, []);
 
   const handleAnalysisReady = useCallback(
     (payload: AnalysisState) => {
@@ -131,8 +147,26 @@ export default function App() {
 
         <ErrorBoundary key={location.pathname} title={copy.crash.title} body={copy.crash.body} reloadLabel={copy.crash.reload}>
           <Routes>
-            <Route path="/" element={<Home onAnalysisReady={handleAnalysisReady} />} />
-            <Route path="/results" element={<Results analysis={analysis} />} />
+            <Route
+              path="/"
+              element={
+                <Home
+                  jurisdictionId={jurisdictionId}
+                  onJurisdictionChange={handleJurisdictionChange}
+                  onAnalysisReady={handleAnalysisReady}
+                />
+              }
+            />
+            <Route
+              path="/results"
+              element={
+                <Results
+                  analysis={analysis}
+                  jurisdictionId={jurisdictionId}
+                  onJurisdictionChange={handleJurisdictionChange}
+                />
+              }
+            />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ErrorBoundary>
