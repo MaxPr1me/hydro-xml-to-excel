@@ -48,6 +48,7 @@ export interface AnalysisState {
 export interface CsvPreview {
   columns: string[];
   rows: Record<string, string | undefined>[];
+  warning?: string;
 }
 
 export interface ColumnMapping {

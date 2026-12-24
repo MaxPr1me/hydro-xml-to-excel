@@ -2,10 +2,12 @@ import assert from 'assert';
 import { describe, it } from 'node:test';
 import {
   computeDemandStats,
+  ESPI_MICRO_KWH_WARNING,
   mapRecords,
   parseGreenButtonXml,
   parseXml,
-  resolveKnownXmlMapping
+  resolveKnownXmlMapping,
+  resolveWhToKwhScaleFactor
 } from '../src/lib/parse.js';
 import { installXmlDomParser } from './xmlDomHelper.js';
 
@@ -1013,5 +1015,93 @@ describe('Green Button end-to-end XML interoperability suite', () => {
     const { mapped } = endToEndXml(bareLegacyXml);
     assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
     assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6);
+  });
+
+  it('Scenario 22 (Issue #48): scales standards-compliant micro-Wh (mult=-6) accurately while supporting micro-kWh utility quirk with warning', () => {
+    // 1. Standards-compliant hourly micro-Wh (mult=-6): 4,800,000,000 * 10^-6 Wh = 4,800 Wh = 4.8 kWh -> 20.0 A @ 240 V
+    const compliantHourly = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) =>
+      i === 100 ? 4_800_000_000 : 1_200_000_000
+    );
+    const compliantHourlyXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-MICRO-WH',
+          readingTypeId: 'RT-MICRO-WH',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -6,
+          readings: compliantHourly
+        }
+      ]
+    });
+    const compliantHourlyRes = endToEndXml(compliantHourlyXml);
+    assert.strictEqual(compliantHourlyRes.preview.warning, undefined);
+    assert.ok(Math.abs(compliantHourlyRes.mapped.maxAmps - 20) < 1e-6);
+
+    // 2. Standards-compliant 15-min micro-Wh (mult=-6): 1,200,000,000 * 10^-9 kWh = 1.2 kWh / 0.25h = 4.8 kW -> 20.0 A
+    const compliant15Min = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) =>
+      i === 400 ? 1_200_000_000 : 300_000_000
+    );
+    const compliant15MinXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-MICRO-WH-15',
+          readingTypeId: 'RT-MICRO-WH-15',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -6,
+          readings: compliant15Min
+        }
+      ]
+    });
+    const compliant15Res = endToEndXml(compliant15MinXml);
+    assert.strictEqual(compliant15Res.preview.warning, undefined);
+    assert.ok(Math.abs(compliant15Res.mapped.maxAmps - 20) < 1e-6);
+
+    // 3. Non-standard Ontario utility micro-kWh quirk (Toronto Hydro pattern: mult=-6, 1.25-yr hourly values 170,000..5,470,000)
+    const quirkReadings = makeSeries(start2024, Math.round(HOURS_PER_YEAR * 1.25), 3600, (i) =>
+      i === 4000 ? 5_470_000 : 950_000
+    );
+    const quirkXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-TH-QUIRK',
+          readingTypeId: 'RT-TH-QUIRK',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -6,
+          readings: quirkReadings
+        }
+      ]
+    });
+    const quirkRes = endToEndXml(quirkXml);
+    assert.strictEqual(quirkRes.preview.warning, ESPI_MICRO_KWH_WARNING);
+    // 5,470,000 * 10^-6 = 5.47 kWh/h -> 5470 W / 240 V = 22.79166... A
+    assert.ok(Math.abs(quirkRes.mapped.maxAmps - 5470 / 240) < 1e-4);
+
+    // 4. All-zero mult=-6 dataset uses strict ESPI with no spurious warning
+    const allZeroSamples = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+      startSeconds: start2024 + i * 3600,
+      rawValue: 0
+    }));
+    const zeroResolution = resolveWhToKwhScaleFactor(-6, allZeroSamples, 3600);
+    assert.strictEqual(zeroResolution.compatibilityAdjusted, false);
+    assert.strictEqual(zeroResolution.scaleFactor, 1e-9);
+    assert.strictEqual(zeroResolution.warning, undefined);
+
+    // 5. All other multipliers (-3, 0, 3) ALWAYS apply strict ESPI (10 ** multiplier) / 1000 even for small values
+    const tinySamples = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+      startSeconds: start2024 + i * 3600,
+      rawValue: 1
+    }));
+    for (const mult of [-3, 0, 3]) {
+      const res = resolveWhToKwhScaleFactor(mult, tinySamples, 3600);
+      assert.strictEqual(res.compatibilityAdjusted, false, `mult=${mult}`);
+      assert.strictEqual(res.scaleFactor, 10 ** (mult - 3), `mult=${mult}`);
+      assert.strictEqual(res.warning, undefined, `mult=${mult}`);
+    }
   });
 });

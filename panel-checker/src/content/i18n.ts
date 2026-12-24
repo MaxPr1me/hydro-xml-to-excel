@@ -288,6 +288,8 @@ export const en = {
       'Uploaded Green Button XML does not contain a delivered interval electricity consumption stream (only export, net, or cumulative register streams were found).',
     xmlAmbiguousStreams:
       'Uploaded Green Button XML contains multiple or conflicting ReadingType definitions without valid stream links and cannot be safely combined.',
+    xmlMicroKwhAdjusted:
+      'Utility compatibility adjustment applied: this Green Button XML declared powerOfTenMultiplier=-6 (micro-Wh), but its values were encoded in micro-kWh (1,000x larger). Verify the calculated peak against your utility bill.',
     pdfSectionRequired: 'At least one section is required to build the PDF.',
     unableGeneratePdf: 'Unable to generate the PDF report.',
     verdictOk: 'Demand appears to be within the main breaker allowance.',
@@ -588,6 +590,8 @@ export const fr: Copy = {
       'Le fichier XML Green Button téléversé ne contient aucune série d’intervalle de consommation électrique livrée (seules des séries d’exportation, nettes ou de registre cumulatif ont été trouvées).',
     xmlAmbiguousStreams:
       'Le fichier XML Green Button téléversé contient plusieurs définitions ReadingType ou des multiplicateurs contradictoires sans liens de série valides et ne peut pas être combiné de façon sécuritaire.',
+    xmlMicroKwhAdjusted:
+      'Ajustement de compatibilité du service public appliqué : ce fichier XML Green Button déclarait powerOfTenMultiplier=-6 (micro-Wh), mais ses valeurs étaient encodées en micro-kWh (1 000 fois plus grandes). Vérifiez la pointe calculée avec votre facture.',
     pdfSectionRequired: 'Au moins une section est requise pour générer le PDF.',
     unableGeneratePdf: 'Impossible de générer le rapport PDF.',
     verdictOk: 'La demande semble respecter la capacité permise du disjoncteur principal.',

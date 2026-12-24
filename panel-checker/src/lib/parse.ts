@@ -793,6 +793,95 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButt
   return { readings: feed.allReadings, multiplier: feed.firstMultiplier };
 }
 
+export interface WhScaleResolution {
+  scaleFactor: number;
+  compatibilityAdjusted: boolean;
+  warning?: string;
+}
+
+export const ESPI_MICRO_KWH_WARNING =
+  'Utility compatibility adjustment applied: this Green Button XML declared powerOfTenMultiplier=-6 (micro-Wh), ' +
+  'but its values were encoded in micro-kWh (1,000x larger). Verify the calculated peak against your utility bill.';
+
+const SECONDS_PER_YEAR = 365 * 24 * 3600;
+// Under strict ESPI (10^-9 kWh/unit), a real residential home's entire annual consumption would not be
+// < 100 kWh/yr AND peak < 0.1 kW (< 100 W). Conversely, applying 10^-6 must remain within residential bounds.
+const MICRO_KWH_STRICT_MAX_ANNUAL_KWH = 100;
+const MICRO_KWH_STRICT_MAX_PEAK_KW = 0.1;
+const MICRO_KWH_ADJUSTED_MAX_ANNUAL_KWH = 250_000;
+const MICRO_KWH_ADJUSTED_MAX_PEAK_KW = 250;
+
+/**
+ * Resolves the Watt-hour to kilowatt-hour scale factor for Green Button ESPI feeds.
+ *
+ * Per NAESB REQ.21 ESPI / Green Button Alliance specification, uom=72 is always Watt-hours (Wh),
+ * so standard conversion to kWh is `(10 ** multiplier) / 1000`.
+ *
+ * Compatibility adapter: At least one Ontario utility (e.g., Toronto Hydro / SavageData exports)
+ * emits uom=72 with powerOfTenMultiplier=-6 while encoding values in micro-kWh (10^-6 kWh) rather
+ * than micro-Wh (10^-6 Wh = 10^-9 kWh). Only when multiplier === -6 AND strict ESPI math produces
+ * physically implausible residential consumption (< 100 kWh/yr annualized AND < 0.1 kW peak while
+ * positive readings exist) AND micro-kWh scaling produces realistic values (<= 250 kW peak and
+ * <= 250,000 kWh/yr annualized), the compatibility factor `10 ** -6` is applied with an explicit
+ * user-facing warning. Standards-compliant micro-Wh feeds use strict ESPI `(10 ** -6) / 1000`.
+ */
+export function resolveWhToKwhScaleFactor(
+  multiplier: number,
+  samples: Array<{ startSeconds: number; rawValue: number }>,
+  deltaSeconds: number
+): WhScaleResolution {
+  // Using 10 ** (multiplier - 3) avoids IEEE-754 rounding noise from dividing 10 ** -6 by 1000.
+  const standardScale = 10 ** (multiplier - 3);
+  if (multiplier !== -6 || !samples.length || deltaSeconds <= 0) {
+    return { scaleFactor: standardScale, compatibilityAdjusted: false };
+  }
+
+  let maxRaw = 0;
+  let totalRaw = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const val = samples[i].rawValue;
+    if (val > maxRaw) {
+      maxRaw = val;
+    }
+    if (val > 0) {
+      totalRaw += val;
+    }
+  }
+
+  if (maxRaw <= 0 || totalRaw <= 0) {
+    return { scaleFactor: standardScale, compatibilityAdjusted: false };
+  }
+
+  const intervalHours = deltaSeconds / 3600;
+  const spanSeconds = Math.max(
+    deltaSeconds,
+    samples[samples.length - 1].startSeconds - samples[0].startSeconds + deltaSeconds
+  );
+  const coverageYears = Math.max(1, spanSeconds / SECONDS_PER_YEAR);
+
+  const standardPeakKw = (maxRaw * standardScale) / intervalHours;
+  const standardAnnualKwh = (totalRaw * standardScale) / coverageYears;
+
+  const microKwhScale = 10 ** -6;
+  const microKwhPeakKw = (maxRaw * microKwhScale) / intervalHours;
+  const microKwhAnnualKwh = (totalRaw * microKwhScale) / coverageYears;
+
+  if (
+    standardAnnualKwh < MICRO_KWH_STRICT_MAX_ANNUAL_KWH &&
+    standardPeakKw < MICRO_KWH_STRICT_MAX_PEAK_KW &&
+    microKwhPeakKw <= MICRO_KWH_ADJUSTED_MAX_PEAK_KW &&
+    microKwhAnnualKwh <= MICRO_KWH_ADJUSTED_MAX_ANNUAL_KWH
+  ) {
+    return {
+      scaleFactor: microKwhScale,
+      compatibilityAdjusted: true,
+      warning: ESPI_MICRO_KWH_WARNING
+    };
+  }
+
+  return { scaleFactor: standardScale, compatibilityAdjusted: false };
+}
+
 export function parseGreenButtonXml(text: string): CsvPreview {
   return buildGreenButtonPreview(readGreenButtonFeed(parseXml(text)));
 }
@@ -803,7 +892,6 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
   }
 
   const { readings, multiplier } = selectGreenButtonReadings(feed);
-  const scaleFactor = multiplier === -6 ? 10 ** multiplier : (10 ** multiplier) / 1000;
 
   const seenStarts = new Set<number>();
   const samples: Array<{ startSeconds: number; rawValue: number }> = [];
@@ -841,6 +929,12 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
   const filteredSamples =
     deltaSeconds === 60 * 60 ? samples.filter((sample) => isLocalHourStart(sample.startSeconds)) : samples;
 
+  const { scaleFactor, warning } = resolveWhToKwhScaleFactor(
+    multiplier,
+    filteredSamples.length ? filteredSamples : samples,
+    deltaSeconds
+  );
+
   const rows = filteredSamples.map((entry) => {
     const kwh = entry.rawValue * scaleFactor;
     const amps = (kwh / (deltaSeconds / 3600) * 1000) / 240;
@@ -851,7 +945,9 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
     };
   });
 
-  return { columns: ['timestamp', 'energy_kwh', 'amps'], rows };
+  return warning
+    ? { columns: ['timestamp', 'energy_kwh', 'amps'], rows, warning }
+    : { columns: ['timestamp', 'energy_kwh', 'amps'], rows };
 }
 
 export function resolveKnownXmlMapping(preview: CsvPreview): ColumnMapping | null {

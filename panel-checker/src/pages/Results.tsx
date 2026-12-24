@@ -14,7 +14,7 @@ interface Props {
 }
 
 export default function Results({ analysis, jurisdictionId, onJurisdictionChange }: Props) {
-  const { copy } = useI18n();
+  const { copy, translateError } = useI18n();
   const [calcState, setCalcState] = useState<{ inputs: PanelInputs; summary: PanelCalculationSummary } | null>(null);
   const chartRef = useRef<HTMLDivElement | null>(null);
   const demandSectionRef = useRef<HTMLElement | null>(null);
@@ -64,6 +64,11 @@ export default function Results({ analysis, jurisdictionId, onJurisdictionChange
       {smocMode && hasIntervalData && (
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           {copy.results.smocBanner}
+        </div>
+      )}
+      {analysis.parseWarning && (
+        <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          {translateError(analysis.parseWarning)}
         </div>
       )}
       <section className="space-y-6">

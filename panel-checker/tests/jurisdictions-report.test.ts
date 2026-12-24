@@ -359,6 +359,36 @@ describe('fillable AcroForm PDF report integrity and methodology locking', () =>
     assert.ok(sparseModel.evidence.dataQualityNotes.some((n) => n.includes('Zero-value intervals')));
     assert.ok(sparseModel.evidence.dataQualityNotes.some((n) => n.includes('Import truncation')));
 
+    // Micro-kWh compatibility warning is preserved verbatim (EN) and localized (FR), never mislabeled as truncation
+    const microEnModel = buildEngineeringReportModel({
+      analysis: {
+        source: 'file',
+        data: hourlyYear,
+        mode: 'flexible',
+        sourceFormat: 'xml',
+        parseWarning: en.messages.xmlMicroKwhAdjusted
+      },
+      jurisdictionId: 'ON',
+      inputs: baseInputs('ON'),
+      lang: 'en'
+    });
+    assert.ok(microEnModel.evidence.dataQualityNotes.includes(en.messages.xmlMicroKwhAdjusted));
+    assert.ok(microEnModel.evidence.dataQualityNotes.every((n) => !n.includes('Import truncation')));
+
+    const microFrModel = buildEngineeringReportModel({
+      analysis: {
+        source: 'file',
+        data: hourlyYear,
+        mode: 'flexible',
+        sourceFormat: 'xml',
+        parseWarning: en.messages.xmlMicroKwhAdjusted
+      },
+      jurisdictionId: 'ON',
+      inputs: baseInputs('ON'),
+      lang: 'fr'
+    });
+    assert.ok(microFrModel.evidence.dataQualityNotes.includes(fr.messages.xmlMicroKwhAdjusted));
+
     // 3. NS Power SMOC does not invent interval kWh from phase max amps
     const smocModel = buildEngineeringReportModel({
       analysis: { source: 'file', data: makeSyntheticYear(64, 15, 'Amps'), mode: 'ns-power-smoc', sourceFormat: 'excel' },

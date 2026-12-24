@@ -25,6 +25,7 @@ import {
 import { formatUnitLabel, getLoadTypePreset, getZeroControlCopy, isScreeningUnit } from './loadRules';
 import { tryComputeDemandStats } from './parse';
 import { convertToKwh } from './units';
+import { localizeError } from '../content/i18n';
 
 export type ReportLanguage = 'en' | 'fr';
 
@@ -221,11 +222,15 @@ export function buildHistoricalEvidence(
         : convertToKwh(peakDatum.value, peakDatum.unit, nominalVoltage, peakDatum.intervalMinutes);
 
     if (analysis.parseWarning) {
-      notes.push(
-        lang === 'fr'
-          ? 'Troncature d’importation : seules les premières lignes admissibles ont été traitées pour préserver la réactivité du navigateur.'
-          : 'Import truncation notice: only the first permitted rows were processed to keep browser analysis responsive.'
-      );
+      if (analysis.parseWarning.includes('Only the first')) {
+        notes.push(
+          lang === 'fr'
+            ? 'Troncature d’importation : seules les premières lignes admissibles ont été traitées pour préserver la réactivité du navigateur.'
+            : 'Import truncation notice: only the first permitted rows were processed to keep browser analysis responsive.'
+        );
+      } else {
+        notes.push(localizeError(analysis.parseWarning, lang));
+      }
     }
 
     if (missingIntervalCount > 0 && completenessPercent !== null) {

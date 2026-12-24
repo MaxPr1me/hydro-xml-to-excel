@@ -184,7 +184,8 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
         setStatusMessage('Parsing XML data…');
         const preview = parseGreenButtonXml(await file.text());
         if (uploadSessionRef.current !== sessionId) return;
-        const meta: UploadMetadata = { fileName: file.name, format: 'xml' };
+        setPerformanceWarning(preview.warning ?? null);
+        const meta: UploadMetadata = { fileName: file.name, format: 'xml', warning: preview.warning };
         const mapping = resolveKnownXmlMapping(preview);
         if (mapping) {
           try {

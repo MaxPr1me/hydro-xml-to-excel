@@ -13,6 +13,7 @@ describe('localizeError', () => {
     assert.strictEqual(localizeError(en.messages.xmlCumulativeOnly, 'fr'), fr.messages.xmlCumulativeOnly);
     assert.strictEqual(localizeError(en.messages.xmlNoDeliveredStream, 'fr'), fr.messages.xmlNoDeliveredStream);
     assert.strictEqual(localizeError(en.messages.xmlAmbiguousStreams, 'fr'), fr.messages.xmlAmbiguousStreams);
+    assert.strictEqual(localizeError(en.messages.xmlMicroKwhAdjusted, 'fr'), fr.messages.xmlMicroKwhAdjusted);
   });
 
   it('translates dynamic messages while keeping their values', () => {
