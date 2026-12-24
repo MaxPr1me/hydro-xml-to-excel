@@ -99,8 +99,75 @@ export function detectFileFormat(name: string, mime: string): FileFormat | null 
   return null;
 }
 
+type SlashDateOrder = 'MDY' | 'DMY';
+
+const EXCEL_SERIAL_MIN = 25_569; // 1970-01-01
+const EXCEL_SERIAL_MAX = 73_050; // 2099-12-31
+
+function findCsvHeaderStartOffset(text: string): number {
+  const lines = text.split(/\r?\n/);
+  const maxProbe = Math.min(lines.length, 25);
+  const nonEmpty: Array<{ index: number; offset: number; line: string }> = [];
+  let offset = 0;
+  for (let i = 0; i < maxProbe; i += 1) {
+    const line = lines[i];
+    if (line.trim().length > 0) {
+      nonEmpty.push({ index: i, offset, line });
+    }
+    offset += line.length + (text[offset + line.length] === '\r' ? 2 : 1);
+  }
+  if (nonEmpty.length < 2) {
+    return 0;
+  }
+
+  const splitRow = (line: string): string[] => {
+    const res = Papa.parse<string[]>(line, { header: false, skipEmptyLines: false });
+    return Array.isArray(res.data[0]) ? res.data[0].map((cell) => (cell ?? '').toString().trim()) : [];
+  };
+
+  const looksLikeHeaderRow = (cells: string[], nextCells: string[]): boolean => {
+    if (cells.length < 2) return false;
+    const hasKnownHeader =
+      cells.some((c) => looksLikeTimestampHeader(c)) ||
+      cells.some((c) => VALUE_HEADER_PATTERNS.some((p) => p.test(c)));
+    if (hasKnownHeader) {
+      // Ensure the row itself isn't already a key/value metadata line like "Account Number,12345".
+      const secondCellIsTimestamp = nextCells.some((c) => parseTimestampString(c) !== null);
+      const secondCellIsNumeric = nextCells.some((c) => parseNumericValue(c) !== null);
+      if (secondCellIsTimestamp || secondCellIsNumeric || cells.every((c) => parseNumericValue(c) === null)) {
+        return true;
+      }
+    }
+    // Fallback for generic headers like "colA,colB" where the next line clearly has a timestamp + number.
+    const allTextHeaders = cells.every((c) => c.length > 0 && parseNumericValue(c) === null && parseTimestampString(c) === null);
+    const nextHasTs = nextCells.some((c) => parseTimestampString(c) !== null);
+    const nextHasNum = nextCells.some((c) => parseNumericValue(c) !== null);
+    return allTextHeaders && nextHasTs && nextHasNum;
+  };
+
+  // Keep line 0 untouched whenever it already looks like a header (normal CSVs).
+  const firstCells = splitRow(nonEmpty[0].line);
+  const secondCells = splitRow(nonEmpty[1].line);
+  if (looksLikeHeaderRow(firstCells, secondCells)) {
+    return 0;
+  }
+
+  for (let i = 1; i < nonEmpty.length - 1; i += 1) {
+    const cells = splitRow(nonEmpty[i].line);
+    const nextCells = splitRow(nonEmpty[i + 1].line);
+    if (looksLikeHeaderRow(cells, nextCells)) {
+      return nonEmpty[i].offset;
+    }
+  }
+  return 0;
+}
+
 export function parseCsv(text: string): CsvPreview {
-  const parsed = Papa.parse<Record<string, string>>(text, {
+  const cleaned = text.replace(/^\uFEFF/, '');
+  const headerOffset = findCsvHeaderStartOffset(cleaned);
+  const csvBody = headerOffset > 0 ? cleaned.slice(headerOffset) : cleaned;
+
+  const parsed = Papa.parse<Record<string, string>>(csvBody, {
     header: true,
     skipEmptyLines: true
   });
@@ -114,16 +181,65 @@ export function parseCsv(text: string): CsvPreview {
     rows.push(safeRow);
   });
 
-  const columns = parsed.meta.fields ?? [];
+  const columns = (parsed.meta.fields ?? []).map((col) => col.replace(/^\uFEFF/, ''));
   if (!columns.length) {
     throw new Error('No headers detected. Add column names to the first row.');
   }
   return { columns, rows };
 }
 
+function limitExcelRows(
+  dataRows: Array<(string | number | Date | null | undefined)[]>,
+  timestampColumn: number,
+  xlsx: SheetDataModule,
+  dateOrder: SlashDateOrder
+): { limitedRows: Array<(string | number | Date | null | undefined)[]>; warning?: string } {
+  if (dataRows.length <= MAX_EXCEL_ROWS) {
+    return { limitedRows: dataRows };
+  }
+
+  let firstTs: Date | null = null;
+  for (let i = 0; i < dataRows.length; i += 1) {
+    const row = dataRows[i];
+    if (Array.isArray(row)) {
+      const ts = parseTimestampValue(row[timestampColumn], xlsx, dateOrder);
+      if (ts) {
+        firstTs = ts;
+        break;
+      }
+    }
+  }
+
+  let lastTs: Date | null = null;
+  for (let i = dataRows.length - 1; i >= 0; i -= 1) {
+    const row = dataRows[i];
+    if (Array.isArray(row)) {
+      const ts = parseTimestampValue(row[timestampColumn], xlsx, dateOrder);
+      if (ts) {
+        lastTs = ts;
+        break;
+      }
+    }
+  }
+
+  // Ascending (oldest-first) workbooks keep the trailing MAX_EXCEL_ROWS so the most recent 12 months are never lost.
+  if (firstTs && lastTs && firstTs.getTime() < lastTs.getTime()) {
+    return {
+      limitedRows: dataRows.slice(-MAX_EXCEL_ROWS),
+      warning: `Only the most recent ${MAX_EXCEL_ROWS.toLocaleString()} rows were processed to keep the browser responsive on GitHub Pages.`
+    };
+  }
+
+  return {
+    limitedRows: dataRows.slice(0, MAX_EXCEL_ROWS),
+    warning: `Only the first ${MAX_EXCEL_ROWS.toLocaleString()} rows were processed to keep the browser responsive on GitHub Pages.`
+  };
+}
+
 export async function parseExcel(buffer: ArrayBuffer): Promise<ExcelParseResult> {
   const xlsx = await loadXlsx();
-  const workbook = xlsx.read(buffer, { type: 'array', cellDates: true });
+  // Keep cellDates: false so Excel serial numbers are decoded explicitly via Date.UTC without browser-timezone drift.
+  const workbook = xlsx.read(buffer, { type: 'array', cellDates: false });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {
     throw new Error('Workbook did not contain any worksheets.');
@@ -162,30 +278,32 @@ export async function parseExcel(buffer: ArrayBuffer): Promise<ExcelParseResult>
   }
 
   const dataRows = rows.slice(1);
-  const limitedRows = dataRows.slice(0, MAX_EXCEL_ROWS);
-  const warning =
-    dataRows.length > MAX_EXCEL_ROWS
-      ? `Only the first ${MAX_EXCEL_ROWS.toLocaleString()} rows were processed to keep the browser responsive on GitHub Pages.`
-      : undefined;
-
-  const timestampColumn = findTimestampColumnIndex(columns, limitedRows, xlsx);
+  const timestampColumn = findTimestampColumnIndex(columns, dataRows, xlsx);
   if (timestampColumn === null) {
     throw new Error(
       'Could not find a timestamp column. Label the time field clearly (e.g., "Timestamp"), or ensure one column contains parseable dates.'
     );
   }
 
+  const dateOrder = detectSlashDateOrder(
+    dataRows.slice(0, 500).map((row) => (Array.isArray(row) ? row[timestampColumn] : undefined))
+  );
+  const { limitedRows, warning } = limitExcelRows(dataRows, timestampColumn, xlsx, dateOrder);
+
   const parsedRows: Record<string, string | undefined>[] = [];
+  let discardedRowCount = 0;
   limitedRows.forEach((row: Array<string | number | Date | null | undefined>) => {
-    if (!Array.isArray(row) || !row.length) {
+    if (!Array.isArray(row) || !row.length || row.every((cell) => cell === null || cell === undefined || cell === '')) {
       return;
     }
-    const parsedTimestamp = parseTimestampValue(row[timestampColumn], xlsx);
+    const parsedTimestamp = parseTimestampValue(row[timestampColumn], xlsx, dateOrder);
     if (!parsedTimestamp) {
+      discardedRowCount += 1;
       return;
     }
     const hasNumericValue = columns.some((_, index) => index !== timestampColumn && isNumericLike(row[index]));
     if (!hasNumericValue) {
+      discardedRowCount += 1;
       return;
     }
 
@@ -207,7 +325,13 @@ export async function parseExcel(buffer: ArrayBuffer): Promise<ExcelParseResult>
     throw new Error('No usable rows were found in the first worksheet.');
   }
 
-  return { preview: { columns, rows: parsedRows }, warning };
+  const preview: CsvPreview = {
+    columns,
+    rows: parsedRows,
+    ...(discardedRowCount > 0 ? { discardedRowCount } : {}),
+    ...(warning ? { warning, warnings: [warning] } : {})
+  };
+  return { preview, warning };
 }
 
 function findTimestampColumnIndex(
@@ -257,7 +381,30 @@ function looksLikeTimestampHeader(header: string): boolean {
   return TIMESTAMP_HEADER_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
-function parseTimestampValue(value: unknown, xlsx?: SheetDataModule): Date | null {
+function detectSlashDateOrder(values: unknown[]): SlashDateOrder {
+  const limit = Math.min(values.length, 500);
+  for (let i = 0; i < limit; i += 1) {
+    const val = values[i];
+    if (typeof val !== 'string') continue;
+    const match = val.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+    if (!match) continue;
+    const first = Number(match[1]);
+    const second = Number(match[2]);
+    if (first > 12 && second >= 1 && second <= 12) {
+      return 'DMY';
+    }
+    if (second > 12 && first >= 1 && first <= 12) {
+      return 'MDY';
+    }
+  }
+  return 'MDY';
+}
+
+function parseTimestampValue(
+  value: unknown,
+  xlsx?: SheetDataModule,
+  dateOrder: SlashDateOrder = 'MDY'
+): Date | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return value;
   }
@@ -265,25 +412,35 @@ function parseTimestampValue(value: unknown, xlsx?: SheetDataModule): Date | nul
     return excelSerialDateToDate(value, xlsx.SSF.parse_date_code);
   }
   if (typeof value === 'string') {
-    return parseTimestampString(value);
+    return parseTimestampString(value, dateOrder);
   }
   return null;
 }
 
-function excelSerialDateToDate(value: number, parseDate: (num: number) => ExcelDate | null): Date | null {
-  const parsed = parseDate(value);
-  if (!parsed) {
+// Excel serial numbers represent timezone-naive wall-clock dates; decode into Date.UTC
+// and snap fractional seconds within 10 ms of a whole second to eliminate float drift across timezones.
+export function excelSerialDateToDate(value: number, parseDate: (num: number) => ExcelDate | null): Date | null {
+  if (!Number.isFinite(value) || value < EXCEL_SERIAL_MIN || value > EXCEL_SERIAL_MAX) {
     return null;
   }
-  const milliseconds = Math.round(((parsed.S ?? 0) % 1) * 1000);
+  const parsed = parseDate(value);
+  if (!parsed || parsed.y === undefined || parsed.y < 1970 || parsed.y > 2100) {
+    return null;
+  }
+  const rawSeconds = parsed.S ?? 0;
+  const nearestSec = Math.round(rawSeconds);
+  const wholeSeconds = Math.abs(rawSeconds - nearestSec) < 0.01 ? nearestSec : Math.floor(rawSeconds);
+  const milliseconds =
+    Math.abs(rawSeconds - nearestSec) < 0.01 ? 0 : Math.round((rawSeconds - Math.floor(rawSeconds)) * 1000);
+
   const date = new Date(
     Date.UTC(
-      parsed.y ?? 0,
+      parsed.y,
       Math.max(0, (parsed.m ?? 1) - 1),
       parsed.d ?? 1,
       parsed.H ?? 0,
       parsed.M ?? 0,
-      Math.floor(parsed.S ?? 0),
+      wholeSeconds,
       milliseconds
     )
   );
@@ -293,15 +450,92 @@ function excelSerialDateToDate(value: number, parseDate: (num: number) => ExcelD
   return date;
 }
 
-function parseTimestampString(raw: string): Date | null {
+function buildValidatedUtcDate(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+  ms = 0,
+  meridiem?: string
+): Date | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || minute < 0 || minute > 59 || second < 0 || second > 59) {
+    return null;
+  }
+  let hour24 = hour;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    const upper = meridiem.toUpperCase();
+    if (upper === 'AM') {
+      hour24 = hour === 12 ? 0 : hour;
+    } else {
+      hour24 = hour === 12 ? 12 : hour + 12;
+    }
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  const date = new Date(Date.UTC(year, month - 1, day, hour24, minute, second, ms));
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+}
+
+export function parseTimestampString(raw: string, dateOrder: SlashDateOrder = 'MDY'): Date | null {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }
+
+  // 1. Preserve explicit ISO 8601 UTC / offset instants (e.g. "...Z", "...-05:00", "...+0000").
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) {
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
   const amPmNormalized = trimmed.replace(/\b(a\.m\.?|p\.m\.?|am|pm)\b/gi, (match) =>
     match.toLowerCase().startsWith('a') ? 'AM' : 'PM'
   );
   const collapsed = amPmNormalized.replace(/\s+/g, ' ');
+
+  // 2. Timezone-naive ISO-like wall-clock strings: YYYY-MM-DD[T ,]HH:mm[:ss[.sss]][ AM|PM] or YYYY-MM-DD
+  const isoNaive = collapsed.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T, ]+(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(?:\s*(AM|PM))?)?$/i
+  );
+  if (isoNaive) {
+    const year = Number(isoNaive[1]);
+    const month = Number(isoNaive[2]);
+    const day = Number(isoNaive[3]);
+    const hour = isoNaive[4] ? Number(isoNaive[4]) : 0;
+    const minute = isoNaive[5] ? Number(isoNaive[5]) : 0;
+    const second = isoNaive[6] ? Number(isoNaive[6]) : 0;
+    const ms = isoNaive[7] ? Number(isoNaive[7].padEnd(3, '0')) : 0;
+    return buildValidatedUtcDate(year, month, day, hour, minute, second, ms, isoNaive[8]);
+  }
+
+  // 3. Slash or dash numeric dates: M/D/YYYY or DD/MM/YYYY with optional time & AM/PM (browser-TZ independent)
+  const slashMatch = collapsed.match(
+    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:[, ]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?)?$/i
+  );
+  if (slashMatch) {
+    const first = Number(slashMatch[1]);
+    const second = Number(slashMatch[2]);
+    const year = Number(slashMatch[3]);
+    const hour = slashMatch[4] ? Number(slashMatch[4]) : 0;
+    const minute = slashMatch[5] ? Number(slashMatch[5]) : 0;
+    const secondVal = slashMatch[6] ? Number(slashMatch[6]) : 0;
+    const month = dateOrder === 'DMY' ? second : first;
+    const day = dateOrder === 'DMY' ? first : second;
+    return buildValidatedUtcDate(year, month, day, hour, minute, secondVal, 0, slashMatch[7]);
+  }
+
+  // 4. Fallback for named-month strings (e.g. "Jan 1, 2024 00:00").
   const parsed = new Date(collapsed);
   if (!Number.isNaN(parsed.getTime())) {
     return parsed;
@@ -316,19 +550,32 @@ function formatDateToIso(date: Date): string | undefined {
   return date.toISOString();
 }
 
-function isNumericLike(value: unknown): boolean {
+export function parseNumericValue(value: unknown): number | null {
   if (typeof value === 'number') {
-    return Number.isFinite(value);
+    return Number.isFinite(value) ? value : null;
   }
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (!trimmed) {
-      return false;
+      return null;
     }
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed);
+    const direct = Number(trimmed);
+    if (Number.isFinite(direct)) {
+      return direct;
+    }
+    // Support French-Canadian decimal-comma numbers (e.g. "0,45" or "12,75" in semicolon-delimited CSVs).
+    if (/^[+-]?\d+,\d+$/.test(trimmed)) {
+      const normalized = Number(trimmed.replace(',', '.'));
+      if (Number.isFinite(normalized)) {
+        return normalized;
+      }
+    }
   }
-  return false;
+  return null;
+}
+
+function isNumericLike(value: unknown): boolean {
+  return parseNumericValue(value) !== null;
 }
 
 function normalizeValueCell(value: unknown): string | undefined {
@@ -1346,22 +1593,27 @@ export interface MappingResult {
   coverageEnd: Date;
   maxAmps: number;
   warnings?: string[];
+  discardedRowCount?: number;
 }
 
 export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): MappingResult {
+  const dateOrder = detectSlashDateOrder(preview.rows.map((row) => row[mapping.timeColumn]));
   const raw: Array<{ timestamp: Date; value: number }> = [];
+  let discardedRowCount = preview.discardedRowCount ?? 0;
 
   preview.rows.forEach((row: Record<string, string | undefined>) => {
     const timestampRaw = row[mapping.timeColumn];
     const valueRaw = row[mapping.valueColumn];
 
     if (!timestampRaw || !valueRaw) {
+      discardedRowCount += 1;
       return;
     }
 
-    const timestamp = new Date(timestampRaw);
-    const value = Number(valueRaw);
-    if (Number.isNaN(timestamp.getTime()) || !Number.isFinite(value)) {
+    const timestamp = parseTimestampString(timestampRaw, dateOrder);
+    const value = parseNumericValue(valueRaw);
+    if (!timestamp || value === null) {
+      discardedRowCount += 1;
       return;
     }
 
@@ -1370,17 +1622,53 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
 
   raw.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 
-  const cadenceMinutes = inferCadenceMinutes(raw.map((row) => row.timestamp));
+  // Merge duplicate timestamps deterministically via Math.max (consistent with Green Button XML and NS Power SMOC).
+  const deduped: Array<{ timestamp: Date; value: number }> = [];
+  let conflictingDuplicateCount = 0;
+  let lastConflicted = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    const last = deduped[deduped.length - 1];
+    if (last && last.timestamp.getTime() === entry.timestamp.getTime()) {
+      if (last.value !== entry.value && !lastConflicted) {
+        conflictingDuplicateCount += 1;
+        lastConflicted = true;
+      }
+      if (entry.value > last.value) {
+        last.value = entry.value;
+      }
+    } else {
+      deduped.push({ timestamp: entry.timestamp, value: entry.value });
+      lastConflicted = false;
+    }
+  }
 
-  const records = raw.map((row) => toIntervalDatum(row.timestamp, row.value, mapping.unit, mapping.voltage, cadenceMinutes));
+  const cadenceMinutes = inferCadenceMinutes(deduped.map((row) => row.timestamp));
+
+  const records = deduped.map((row) =>
+    toIntervalDatum(row.timestamp, row.value, mapping.unit, mapping.voltage, cadenceMinutes)
+  );
 
   const trimmed = enforceYearWindow(records);
   const maxAmps = maxDatumAmps(trimmed);
   const coverageStart = trimmed[0].timestamp;
   const coverageEnd = trimmed[trimmed.length - 1].timestamp;
-  const warnings = collectUniqueWarnings(preview.warnings ?? (preview.warning ? [preview.warning] : []), [
-    buildStaleDataWarning(coverageEnd)
-  ]);
+
+  const extraWarnings: Array<string | undefined> = [buildStaleDataWarning(coverageEnd)];
+  if (conflictingDuplicateCount > 0) {
+    const label = conflictingDuplicateCount === 1 ? 'duplicate timestamp' : 'duplicate timestamps';
+    extraWarnings.push(
+      `Resolved ${conflictingDuplicateCount} ${label} with conflicting values by keeping the highest reading.`
+    );
+  }
+  const totalInputRows = preview.rows.length + (preview.discardedRowCount ?? 0);
+  if (discardedRowCount > 0 && totalInputRows > 0 && discardedRowCount / totalInputRows >= 0.01) {
+    extraWarnings.push(
+      `Skipped ${discardedRowCount.toLocaleString()} rows with invalid timestamps or non-numeric readings during import.`
+    );
+  }
+
+  const warnings = collectUniqueWarnings(preview.warnings ?? (preview.warning ? [preview.warning] : []), extraWarnings);
 
   return {
     data: trimmed,
@@ -1389,6 +1677,7 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
     coverageStart,
     coverageEnd,
     maxAmps,
+    ...(discardedRowCount > 0 ? { discardedRowCount } : {}),
     ...(warnings.length ? { warnings } : {})
   };
 }
@@ -1409,7 +1698,8 @@ function collectUniqueWarnings(...lists: Array<Array<string | undefined> | undef
 
 export async function parseNsPowerSmocExcel(buffer: ArrayBuffer): Promise<MappingResult> {
   const xlsx = await loadXlsx();
-  const workbook = xlsx.read(buffer, { type: 'array', cellDates: true });
+  // Keep cellDates: false so Excel serial numbers are decoded explicitly via Date.UTC without browser-timezone drift.
+  const workbook = xlsx.read(buffer, { type: 'array', cellDates: false });
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {
     throw new Error('Workbook did not contain any worksheets.');
@@ -1448,10 +1738,14 @@ export async function parseNsPowerSmocExcel(buffer: ArrayBuffer): Promise<Mappin
   }
 
   const dataRows = rows.slice(1);
-  const limitedRows = dataRows.slice(0, MAX_EXCEL_ROWS);
+  const columnIndexes = resolveNsPowerColumns(columns, dataRows, xlsx);
+  const dateOrder = detectSlashDateOrder(
+    dataRows.slice(0, 500).map((row) => (Array.isArray(row) ? row[columnIndexes.timestamp] : undefined))
+  );
+  const { limitedRows, warning } = limitExcelRows(dataRows, columnIndexes.timestamp, xlsx, dateOrder);
 
-  const series = mapNsPowerRows(columns, limitedRows, xlsx);
-  return finalizeNsPowerSeries(series.records, series.cadenceMinutes);
+  const series = mapNsPowerRows(columns, limitedRows, xlsx, dateOrder);
+  return finalizeNsPowerSeries(series.records, series.cadenceMinutes, warning ? [warning] : undefined);
 }
 
 export function parseNsPowerSmocRows(
@@ -1466,16 +1760,22 @@ export function parseNsPowerSmocRows(
 function mapNsPowerRows(
   columns: string[],
   rows: Array<(string | number | Date | null | undefined)[]>,
-  xlsx: SheetDataModule | undefined
+  xlsx: SheetDataModule | undefined,
+  dateOrderOverride?: SlashDateOrder
 ): { records: IntervalDatum[]; cadenceMinutes: number } {
   const columnIndexes = resolveNsPowerColumns(columns, rows, xlsx);
+  const dateOrder =
+    dateOrderOverride ??
+    detectSlashDateOrder(
+      rows.slice(0, 500).map((row) => (Array.isArray(row) ? row[columnIndexes.timestamp] : undefined))
+    );
   const series: Array<{ timestamp: Date; amps: number }> = [];
 
   rows.forEach((row) => {
     if (!Array.isArray(row) || !row.length) {
       return;
     }
-    const timestamp = parseTimestampValue(row[columnIndexes.timestamp], xlsx);
+    const timestamp = parseTimestampValue(row[columnIndexes.timestamp], xlsx, dateOrder);
     if (!timestamp) {
       return;
     }
@@ -1518,12 +1818,16 @@ function mergeDuplicateTimestamps(series: Array<{ timestamp: Date; amps: number 
   return merged;
 }
 
-function finalizeNsPowerSeries(records: IntervalDatum[], cadenceMinutes: number): MappingResult {
+function finalizeNsPowerSeries(
+  records: IntervalDatum[],
+  cadenceMinutes: number,
+  extraWarnings?: string[]
+): MappingResult {
   const trimmed = enforceYearWindow(records);
   const maxAmps = maxDatumAmps(trimmed);
   const coverageStart = trimmed[0].timestamp;
   const coverageEnd = trimmed[trimmed.length - 1].timestamp;
-  const staleWarning = buildStaleDataWarning(coverageEnd);
+  const warnings = collectUniqueWarnings(extraWarnings, [buildStaleDataWarning(coverageEnd)]);
 
   return {
     data: trimmed,
@@ -1532,7 +1836,7 @@ function finalizeNsPowerSeries(records: IntervalDatum[], cadenceMinutes: number)
     coverageStart,
     coverageEnd,
     maxAmps,
-    ...(staleWarning ? { warnings: [staleWarning] } : {})
+    ...(warnings.length ? { warnings } : {})
   };
 }
 

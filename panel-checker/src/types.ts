@@ -51,6 +51,7 @@ export interface CsvPreview {
   rows: Record<string, string | undefined>[];
   warning?: string;
   warnings?: string[];
+  discardedRowCount?: number;
 }
 
 export interface ColumnMapping {

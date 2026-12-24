@@ -228,11 +228,11 @@ export function buildHistoricalEvidence(
           ? [analysis.parseWarning]
           : [];
     rawWarnings.forEach((warning) => {
-      if (warning.includes('Only the first')) {
+      if (warning.includes('Only the first') || warning.includes('Only the most recent')) {
         notes.push(
           lang === 'fr'
-            ? 'Troncature d’importation : seules les premières lignes admissibles ont été traitées pour préserver la réactivité du navigateur.'
-            : 'Import truncation notice: only the first permitted rows were processed to keep browser analysis responsive.'
+            ? 'Troncature d’importation : seules les lignes admissibles les plus récentes ou premières ont été traitées pour préserver la réactivité du navigateur.'
+            : 'Import truncation notice: only the permitted row limit was processed to keep browser analysis responsive.'
         );
       } else {
         notes.push(localizeError(warning, lang));

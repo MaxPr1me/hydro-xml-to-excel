@@ -27,6 +27,14 @@ describe('localizeError', () => {
       fr.messages.rowLimit('200,000')
     );
     assert.strictEqual(
+      localizeError('Only the most recent 100,000 rows were processed to keep the browser responsive on GitHub Pages.', 'fr'),
+      fr.messages.rowLimitRecent('100,000')
+    );
+    assert.strictEqual(
+      localizeError('Skipped 250 rows with invalid timestamps or non-numeric readings during import.', 'fr'),
+      fr.messages.skippedInvalidRows('250')
+    );
+    assert.strictEqual(
       localizeError(
         'Not enough data for analysis. At least one year of data is required (about 65 days missing; 300 days provided).',
         'fr'

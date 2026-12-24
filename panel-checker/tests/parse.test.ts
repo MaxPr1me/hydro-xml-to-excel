@@ -1,14 +1,19 @@
 import assert from 'assert';
 import { describe, it } from 'node:test';
+import * as XLSX from 'xlsx';
 import {
   buildGreenButtonPreview,
   computeDemandStats,
+  excelSerialDateToDate,
   guessTimestampColumn,
   guessValueColumn,
   inferCadenceMinutes,
   mapRecords,
   parseCsv,
+  parseExcel,
   parseNsPowerSmocRows,
+  parseNumericValue,
+  parseTimestampString,
   resolveKnownXmlMapping,
   tryComputeDemandStats,
   type GreenButtonFeed,
@@ -325,5 +330,139 @@ describe('NS Power SMOC parser', () => {
     };
 
     assert.throws(() => parseNsPowerSmocRows(preview.columns, preview.rows));
+  });
+});
+
+describe('Excel & CSV hardening (Issue #50)', () => {
+  it('decodes Excel serial dates via Date.UTC without browser-TZ shift and ignores non-date numbers', async () => {
+    // 43831 = 2020-01-01 00:00:00, 43831.041666666664 = 2020-01-01 01:00:00 (with IEEE-754 float tail)
+    assert.strictEqual(
+      excelSerialDateToDate(43831, XLSX.SSF.parse_date_code)?.toISOString(),
+      '2020-01-01T00:00:00.000Z'
+    );
+    assert.strictEqual(
+      excelSerialDateToDate(43831.041666666664, XLSX.SSF.parse_date_code)?.toISOString(),
+      '2020-01-01T01:00:00.000Z'
+    );
+    // Non-date numbers (kWh reading 0.33, Account Number 1635773) are rejected cleanly
+    assert.strictEqual(excelSerialDateToDate(0.33, XLSX.SSF.parse_date_code), null);
+    assert.strictEqual(excelSerialDateToDate(1635773, XLSX.SSF.parse_date_code), null);
+
+    // Workbook with serial dates parses identically in UTC regardless of host browser TZ
+    const aoa: Array<Array<string | number>> = [['Account', 'Date', 'kWh']];
+    for (let i = 0; i < 48; i += 1) {
+      aoa.push([1635773, 44197 + i / 24, 1.25]);
+    }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Sheet1');
+    const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const { preview } = await parseExcel(out);
+    assert.strictEqual(preview.rows[0].Date, '2021-01-01T00:00:00.000Z');
+    assert.strictEqual(preview.rows[1].Date, '2021-01-01T01:00:00.000Z');
+    assert.strictEqual(preview.rows[24].Date, '2021-01-02T00:00:00.000Z');
+  });
+
+  it('retains the most recent 100,000 rows for oldest-first >100k-row Excel workbooks (capturing latest peak)', async () => {
+    // 105,000 15-min rows (~3 years oldest-first): inject a 12 kWh peak (= 200 A) in the very last month (row 104,500)
+    const totalRows = 105_000;
+    const startSerial = 44562; // 2022-01-01 00:00:00
+    const aoa: Array<Array<string | number>> = [['Timestamp', 'Usage (kWh)']];
+    for (let i = 0; i < totalRows; i += 1) {
+      aoa.push([startSerial + i / 96, i === 104_500 ? 12 : 0.6]);
+    }
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Interval');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+
+    const { preview, warning } = await parseExcel(buf);
+    assert.strictEqual(preview.rows.length, 100_000);
+    assert.ok(warning && warning.includes('Only the most recent'), `Expected tail warning, got: ${warning}`);
+
+    const mapped = mapRecords(preview, {
+      timeColumn: 'Timestamp',
+      valueColumn: 'Usage (kWh)',
+      unit: 'kWh',
+      voltage: 240
+    });
+    // 12 kWh in 15 min = 48 kW = 200 A @ 240 V — would have been LOST under oldest-first slice(0, 100_000)!
+    assert.ok(Math.abs(mapped.maxAmps - 200) < 1e-6, `Expected 200 A latest peak, got ${mapped.maxAmps}`);
+  });
+
+  it('merges duplicate CSV timestamps deterministically via Math.max without skewing percentile95', () => {
+    const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+    const baseRows = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '1.2'
+    }));
+    // Inject conflicting duplicate on hour 500 (1.2 vs 4.8 kWh = 20 A) + 100 identical duplicates on hour 10
+    const dupLowFirst = [
+      ...baseRows,
+      ...Array.from({ length: 100 }, () => ({ timestamp: baseRows[10].timestamp, kwh: '1.2' })),
+      { timestamp: baseRows[500].timestamp, kwh: '4.8' }
+    ];
+    const dupHighFirst = [
+      { timestamp: baseRows[500].timestamp, kwh: '4.8' },
+      ...baseRows,
+      ...Array.from({ length: 100 }, () => ({ timestamp: baseRows[10].timestamp, kwh: '1.2' }))
+    ];
+
+    const r1 = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows: dupLowFirst },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+    const r2 = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows: dupHighFirst },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+
+    assert.strictEqual(r1.data.length, HOURS_PER_YEAR);
+    assert.strictEqual(r2.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(r1.maxAmps - 20) < 1e-6);
+    assert.ok(Math.abs(r2.maxAmps - 20) < 1e-6);
+    assert.strictEqual(computeDemandStats(r1.data)?.percentile95, computeDemandStats(r2.data)?.percentile95);
+    assert.ok(r1.warnings?.some((w) => w.includes('Resolved 1 duplicate timestamp with conflicting values')));
+  });
+
+  it('handles DD/MM/YYYY dates, DST spring-forward naive strings, metadata preambles, French decimal commas, and discardedRowCount', () => {
+    // 1. Timezone-naive DST spring-forward string never collides with next hour
+    assert.strictEqual(parseTimestampString('3/10/2024, 2:45:00 AM', 'MDY')?.toISOString(), '2024-03-10T02:45:00.000Z');
+    assert.strictEqual(parseTimestampString('3/10/2024, 3:45:00 AM', 'MDY')?.toISOString(), '2024-03-10T03:45:00.000Z');
+
+    // 2. French decimal comma parsing
+    assert.strictEqual(parseNumericValue('0,45'), 0.45);
+    assert.strictEqual(parseNumericValue('12,75'), 12.75);
+    assert.strictEqual(parseNumericValue('not-a-number'), null);
+
+    // 3. Utility CSV with multi-line preamble + UTF-8 BOM + DD/MM/YYYY + semicolon + French decimal comma + trailing Total row
+    const startUtc = Date.UTC(2025, 0, 1, 0, 0, 0);
+    const lines = [
+      '\uFEFFCompte;99887766',
+      'Adresse;123 rue Principale',
+      '',
+      'Date;Consommation (kWh)'
+    ];
+    for (let i = 0; i < HOURS_PER_YEAR; i += 1) {
+      const d = new Date(startUtc + i * 3_600_000);
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const yyyy = d.getUTCFullYear();
+      const hh = String(d.getUTCHours()).padStart(2, '0');
+      const val = i === 100 ? '4,80' : '1,20';
+      lines.push(`${dd}/${mm}/${yyyy} ${hh}:00;${val}`);
+    }
+    lines.push('Total;10515,60');
+
+    const preview = parseCsv(lines.join('\n'));
+    assert.deepStrictEqual(preview.columns, ['Date', 'Consommation (kWh)']);
+    const mapped = mapRecords(preview, {
+      timeColumn: 'Date',
+      valueColumn: 'Consommation (kWh)',
+      unit: 'kWh',
+      voltage: 240
+    });
+    assert.strictEqual(mapped.data.length, HOURS_PER_YEAR);
+    assert.strictEqual(mapped.discardedRowCount, 1);
+    assert.strictEqual(mapped.coverageStart.toISOString(), '2025-01-01T00:00:00.000Z');
+    assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6);
   });
 });

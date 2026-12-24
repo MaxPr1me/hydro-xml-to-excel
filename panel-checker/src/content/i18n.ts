@@ -301,6 +301,10 @@ export const en = {
     unablePrepareCanvas: 'Unable to prepare the export canvas.',
     rowLimit: (rows: string) =>
       `Only the first ${rows} rows were processed to keep the browser responsive on GitHub Pages.`,
+    rowLimitRecent: (rows: string) =>
+      `Only the most recent ${rows} rows were processed to keep the browser responsive on GitHub Pages.`,
+    skippedInvalidRows: (count: string) =>
+      `Skipped ${count} rows with invalid timestamps or non-numeric readings during import.`,
     timestepOverHour: (minutes: string) => `Data timestep is larger than 1 hour: ${minutes} minutes.`,
     timestepOver60: (minutes: string) => `Data timestep is larger than 60 minutes: ${minutes} minutes.`,
     unexpectedCadence: (expected: string, detected: string) =>
@@ -615,6 +619,10 @@ export const fr: Copy = {
     unablePrepareCanvas: 'Impossible de préparer le canevas d’exportation.',
     rowLimit: (rows: string) =>
       `Seules les ${rows} premières lignes ont été traitées afin que le navigateur reste réactif sur GitHub Pages.`,
+    rowLimitRecent: (rows: string) =>
+      `Seules les ${rows} lignes les plus récentes ont été traitées afin que le navigateur reste réactif sur GitHub Pages.`,
+    skippedInvalidRows: (count: string) =>
+      `${count} lignes contenant des horodatages invalides ou des valeurs non numériques ont été ignorées lors de l’importation.`,
     timestepOverHour: (minutes: string) => `Le pas de temps des données dépasse 1 heure : ${minutes} minutes.`,
     timestepOver60: (minutes: string) => `Le pas de temps des données dépasse 60 minutes : ${minutes} minutes.`,
     unexpectedCadence: (expected: string, detected: string) =>
@@ -690,6 +698,14 @@ const patternMessages: Array<{ pattern: RegExp; render: (copy: Copy, groups: str
   {
     pattern: /^Only the first (.+) rows were processed to keep the browser responsive on GitHub Pages\.$/,
     render: (copy, [rows]) => copy.messages.rowLimit(rows)
+  },
+  {
+    pattern: /^Only the most recent (.+) rows were processed to keep the browser responsive on GitHub Pages\.$/,
+    render: (copy, [rows]) => copy.messages.rowLimitRecent(rows)
+  },
+  {
+    pattern: /^Skipped (.+) rows with invalid timestamps or non-numeric readings during import\.$/,
+    render: (copy, [count]) => copy.messages.skippedInvalidRows(count)
   },
   {
     pattern: /^Data timestep is larger than 1 hour: (.+) minutes\.$/,
