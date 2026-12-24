@@ -43,12 +43,14 @@ export interface AnalysisState {
   sourceFileName?: string;
   sourceFormat?: 'csv' | 'excel' | 'xml';
   parseWarning?: string;
+  parseWarnings?: string[];
 }
 
 export interface CsvPreview {
   columns: string[];
   rows: Record<string, string | undefined>[];
   warning?: string;
+  warnings?: string[];
 }
 
 export interface ColumnMapping {

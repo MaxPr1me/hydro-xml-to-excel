@@ -14,6 +14,7 @@ describe('localizeError', () => {
     assert.strictEqual(localizeError(en.messages.xmlNoDeliveredStream, 'fr'), fr.messages.xmlNoDeliveredStream);
     assert.strictEqual(localizeError(en.messages.xmlAmbiguousStreams, 'fr'), fr.messages.xmlAmbiguousStreams);
     assert.strictEqual(localizeError(en.messages.xmlMicroKwhAdjusted, 'fr'), fr.messages.xmlMicroKwhAdjusted);
+    assert.strictEqual(localizeError(en.messages.xmlMixedDurations, 'fr'), fr.messages.xmlMixedDurations);
   });
 
   it('translates dynamic messages while keeping their values', () => {
@@ -24,6 +25,38 @@ describe('localizeError', () => {
     assert.strictEqual(
       localizeError('Only the first 200,000 rows were processed to keep the browser responsive on GitHub Pages.', 'fr'),
       fr.messages.rowLimit('200,000')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Not enough data for analysis. At least one year of data is required (about 65 days missing; 300 days provided).',
+        'fr'
+      ),
+      fr.messages.insufficientCoverageDays('65', '300')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Not enough data for analysis. At least one year of data is required (about 1 day missing; 364 days provided).',
+        'fr'
+      ),
+      fr.messages.insufficientCoverageDays('1', '364')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Historical data may be outdated: the latest reading is from 2024-04-02 (more than 12 months ago). Calculations are supposed to use the latest year of utility data; confirm acceptance with the AHJ.',
+        'fr'
+      ),
+      fr.messages.staleDataWarning('2024-04-02')
+    );
+    assert.strictEqual(
+      localizeError('Resolved 4 duplicate timestamps with conflicting values by keeping the highest reading.', 'fr'),
+      fr.messages.xmlDuplicateResolved('4')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Multiple eligible electricity streams (2) were found in this Green Button XML; the most complete stream was selected automatically.',
+        'fr'
+      ),
+      fr.messages.xmlMultipleStreams('2')
     );
   });
 

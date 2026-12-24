@@ -221,17 +221,23 @@ export function buildHistoricalEvidence(
         ? null
         : convertToKwh(peakDatum.value, peakDatum.unit, nominalVoltage, peakDatum.intervalMinutes);
 
-    if (analysis.parseWarning) {
-      if (analysis.parseWarning.includes('Only the first')) {
+    const rawWarnings =
+      analysis.parseWarnings && analysis.parseWarnings.length
+        ? analysis.parseWarnings
+        : analysis.parseWarning
+          ? [analysis.parseWarning]
+          : [];
+    rawWarnings.forEach((warning) => {
+      if (warning.includes('Only the first')) {
         notes.push(
           lang === 'fr'
             ? 'Troncature d’importation : seules les premières lignes admissibles ont été traitées pour préserver la réactivité du navigateur.'
             : 'Import truncation notice: only the first permitted rows were processed to keep browser analysis responsive.'
         );
       } else {
-        notes.push(localizeError(analysis.parseWarning, lang));
+        notes.push(localizeError(warning, lang));
       }
-    }
+    });
 
     if (missingIntervalCount > 0 && completenessPercent !== null) {
       notes.push(

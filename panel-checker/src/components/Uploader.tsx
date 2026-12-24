@@ -19,6 +19,7 @@ export interface UploadMetadata {
   fileName?: string;
   format?: 'csv' | 'excel' | 'xml';
   warning?: string;
+  warnings?: string[];
 }
 
 interface Props {
@@ -173,7 +174,12 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
         const result = await parseExcelOffThread(await readFileBuffer(file));
         if (uploadSessionRef.current !== sessionId) return;
         setPerformanceWarning(result.warning ?? null);
-        const meta: UploadMetadata = { fileName: file.name, format: 'excel', warning: result.warning };
+        const meta: UploadMetadata = {
+          fileName: file.name,
+          format: 'excel',
+          warning: result.warning,
+          warnings: result.warning ? [result.warning] : undefined
+        };
         if (mode === 'ns-power-smoc') onParsedData(parseNsPowerSmocRows(result.preview.columns, result.preview.rows), meta);
         else onPreview(result.preview, meta);
       } else if (format === 'csv') {
@@ -184,8 +190,14 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
         setStatusMessage('Parsing XML data…');
         const preview = parseGreenButtonXml(await file.text());
         if (uploadSessionRef.current !== sessionId) return;
-        setPerformanceWarning(preview.warning ?? null);
-        const meta: UploadMetadata = { fileName: file.name, format: 'xml', warning: preview.warning };
+        const xmlWarnings = preview.warnings ?? (preview.warning ? [preview.warning] : undefined);
+        setPerformanceWarning(xmlWarnings?.[0] ?? null);
+        const meta: UploadMetadata = {
+          fileName: file.name,
+          format: 'xml',
+          warning: xmlWarnings?.[0],
+          warnings: xmlWarnings
+        };
         const mapping = resolveKnownXmlMapping(preview);
         if (mapping) {
           try {

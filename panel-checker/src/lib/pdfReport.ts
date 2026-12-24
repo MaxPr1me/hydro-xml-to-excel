@@ -1857,10 +1857,10 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
   const dqBoxTop = y2;
   const wrappedNotes: string[][] = [];
   let measuredDqH = 8;
-  for (const note of ev.dataQualityNotes.slice(0, 4)) {
+  for (const note of ev.dataQualityNotes.slice(0, 5)) {
     const lines = wrapText(note, CONTENT_WIDTH - 20, 7.2, 'F1', 2);
     const blockH = lines.length * 9.2 + 3;
-    if (measuredDqH + blockH > 84) break;
+    if (measuredDqH + blockH > 104) break;
     wrappedNotes.push(lines);
     measuredDqH += blockH;
   }

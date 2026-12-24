@@ -1,6 +1,7 @@
 import assert from 'assert';
 import { describe, it } from 'node:test';
 import {
+  buildStaleDataWarning,
   computeDemandStats,
   ESPI_MICRO_KWH_WARNING,
   mapRecords,
@@ -1103,5 +1104,334 @@ describe('Green Button end-to-end XML interoperability suite', () => {
       assert.strictEqual(res.scaleFactor, 10 ** (mult - 3), `mult=${mult}`);
       assert.strictEqual(res.warning, undefined, `mult=${mult}`);
     }
+  });
+
+  it('Scenario 23 (Issue #49): infers cadence robustly despite leading missing intervals', () => {
+    // Drop sample index 1 (creating a 2-hour gap between sample 0 and sample 1 in hourly data)
+    const hourlyWithLeadingGap = makeSeries(start2024, HOURS_PER_YEAR + 1, 3600, (i) => (i === 50 ? 4_800 : 1_200))
+      .filter((_, idx) => idx !== 1);
+    const hourlyXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-GAP60',
+          readingTypeId: 'RT-GAP60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: hourlyWithLeadingGap
+        }
+      ]
+    });
+    const hourlyRes = endToEndXml(hourlyXml);
+    assert.strictEqual(hourlyRes.mapped.cadenceMinutes, 60);
+    assert.ok(Math.abs(hourlyRes.mapped.maxAmps - 20) < 1e-6);
+
+    // Drop sample index 1 in 15-min data (30-min leading gap must NOT halve preview amps or infer 30-min cadence)
+    const quarterWithLeadingGap = makeSeries(start2024, QUARTERS_PER_YEAR + 1, 900, (i) => (i === 100 ? 1_200 : 300))
+      .filter((_, idx) => idx !== 1);
+    const quarterXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-GAP15',
+          readingTypeId: 'RT-GAP15',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          readings: quarterWithLeadingGap
+        }
+      ]
+    });
+    const quarterRes = endToEndXml(quarterXml);
+    assert.strictEqual(quarterRes.mapped.cadenceMinutes, 15);
+    assert.ok(Math.abs(quarterRes.mapped.maxAmps - 20) < 1e-6);
+  });
+
+  it('Scenario 24 (Issue #49): ranks full-year eligible streams ahead of short fine-cadence streams and warns on multi-meter ties', () => {
+    // 30-day 15-min stream + 365-day 60-min stream -> must pick eligible 365-day 60-min stream (peak 25 A)
+    const short15 = makeSeries(start2024, 30 * 96, 900, () => 2_000);
+    const full60 = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 10 ? 6_000 : 1_000));
+    const xml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-SHORT',
+          meterReadingId: 'MR-15',
+          readingTypeId: 'RT-15',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          readings: short15
+        },
+        {
+          usagePointId: 'UP-FULL',
+          meterReadingId: 'MR-60',
+          readingTypeId: 'RT-60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: full60
+        }
+      ]
+    });
+    const { preview, mapped } = endToEndXml(xml);
+    assert.strictEqual(mapped.cadenceMinutes, 60);
+    assert.ok(Math.abs(mapped.maxAmps - 25) < 1e-6);
+    assert.strictEqual(preview.warnings, undefined);
+
+    // Two eligible full-year 60-min meters (different completeness): picks more complete meter deterministically + warns
+    const full60Sparse = full60.filter((_, idx) => idx === 0 || idx === full60.length - 1 || idx % 10 !== 5);
+    const multiMeterForward = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-SPARSE',
+          meterReadingId: 'MR-A',
+          readingTypeId: 'RT-60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: full60Sparse
+        },
+        {
+          usagePointId: 'UP-COMPLETE',
+          meterReadingId: 'MR-B',
+          readingTypeId: 'RT-60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: full60
+        }
+      ]
+    });
+    const multiMeterReversed = buildGreenButtonXml({
+      reverseEntryOrder: true,
+      streams: [
+        {
+          usagePointId: 'UP-SPARSE',
+          meterReadingId: 'MR-A',
+          readingTypeId: 'RT-60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: full60Sparse
+        },
+        {
+          usagePointId: 'UP-COMPLETE',
+          meterReadingId: 'MR-B',
+          readingTypeId: 'RT-60',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: full60
+        }
+      ]
+    });
+    const m1 = endToEndXml(multiMeterForward);
+    const m2 = endToEndXml(multiMeterReversed);
+    assert.strictEqual(m1.mapped.data.length, HOURS_PER_YEAR);
+    assert.deepStrictEqual(m2.preview.rows, m1.preview.rows);
+    assert.ok(m1.preview.warnings?.some((w) => w.includes('Multiple eligible electricity streams (2)')));
+  });
+
+  it('Scenario 25 (Issue #49): does not silently empty hourly streams starting at :30 without LocalTimeParameters', () => {
+    const startAt30 = Date.UTC(2024, 0, 1, 0, 30, 0) / 1000;
+    const readings = makeSeries(startAt30, HOURS_PER_YEAR, 3600, (i) => (i === 5 ? 4_800 : 1_200));
+
+    // Linked hourly deltaData stream with tzOffset=0 (omitted LocalTimeParameters)
+    const irXml = readings
+      .map(
+        (r) =>
+          `<espi:IntervalReading><espi:timePeriod><espi:duration>3600</espi:duration><espi:start>${r.start}</espi:start></espi:timePeriod><espi:value>${r.value}</espi:value></espi:IntervalReading>`
+      )
+      .join('');
+    const linkedNoLtpXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:espi="http://naesb.org/espi">
+  <entry>
+    <link rel="self" href="ReadingType/1"/>
+    <content><espi:ReadingType><espi:accumulationBehaviour>4</espi:accumulationBehaviour><espi:commodity>1</espi:commodity><espi:flowDirection>1</espi:flowDirection><espi:intervalLength>3600</espi:intervalLength><espi:kind>12</espi:kind><espi:powerOfTenMultiplier>0</espi:powerOfTenMultiplier><espi:uom>72</espi:uom></espi:ReadingType></content>
+  </entry>
+  <entry>
+    <link rel="self" href="MeterReading/1"/>
+    <link rel="related" href="ReadingType/1"/>
+    <content><espi:MeterReading/></content>
+  </entry>
+  <entry>
+    <link rel="related" type="espi-entry/MeterReading" href="MeterReading/1"/>
+    <content><espi:IntervalBlock>${irXml}</espi:IntervalBlock></content>
+  </entry>
+</feed>`;
+    const linkedRes = endToEndXml(linkedNoLtpXml);
+    assert.strictEqual(linkedRes.mapped.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(linkedRes.mapped.maxAmps - 20) < 1e-6);
+
+    // Unlinked bare legacy XML starting at :30 with no LocalTimeParameters also keeps all rows (>50% guard)
+    const bareNoLtpXml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:espi="http://naesb.org/espi">
+  <entry><content><espi:IntervalBlock>${irXml}</espi:IntervalBlock></content></entry>
+</feed>`;
+    const bareRes = endToEndXml(bareNoLtpXml);
+    assert.strictEqual(bareRes.mapped.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(bareRes.mapped.maxAmps - 20) < 1e-6);
+  });
+
+  it('Scenario 26 (Issue #49): prevents ReadingType ID collisions across subscriptions/UsagePoints via full-path matching', () => {
+    const subAReadings = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 10 ? 7_200_000 : 1_000_000)); // mult -3 -> 30 A
+    const subBReadings = makeSeries(start2024, 30 * 24, 3600, () => 999); // mult 0, short
+    const mkBlocks = (arr: SyntheticReading[]) =>
+      arr
+        .map(
+          (r) =>
+            `<espi:IntervalReading><espi:timePeriod><espi:duration>3600</espi:duration><espi:start>${r.start}</espi:start></espi:timePeriod><espi:value>${r.value}</espi:value></espi:IntervalReading>`
+        )
+        .join('');
+
+    // Both subscriptions reuse ReadingType/1 with DIFFERENT multipliers (-3 vs 0)
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:espi="http://naesb.org/espi">
+  <entry>
+    <link rel="self" href="https://u.test/Subscription/A/ReadingType/1"/>
+    <content><espi:ReadingType><espi:accumulationBehaviour>4</espi:accumulationBehaviour><espi:commodity>1</espi:commodity><espi:flowDirection>1</espi:flowDirection><espi:intervalLength>3600</espi:intervalLength><espi:kind>12</espi:kind><espi:powerOfTenMultiplier>-3</espi:powerOfTenMultiplier><espi:uom>72</espi:uom></espi:ReadingType></content>
+  </entry>
+  <entry>
+    <link rel="self" href="https://u.test/Subscription/B/ReadingType/1"/>
+    <content><espi:ReadingType><espi:accumulationBehaviour>4</espi:accumulationBehaviour><espi:commodity>1</espi:commodity><espi:flowDirection>1</espi:flowDirection><espi:intervalLength>3600</espi:intervalLength><espi:kind>12</espi:kind><espi:powerOfTenMultiplier>0</espi:powerOfTenMultiplier><espi:uom>72</espi:uom></espi:ReadingType></content>
+  </entry>
+  <entry>
+    <link rel="self" href="https://u.test/Subscription/A/UsagePoint/1/MeterReading/1"/>
+    <link rel="related" href="https://u.test/Subscription/A/ReadingType/1"/>
+    <content><espi:MeterReading/></content>
+  </entry>
+  <entry>
+    <link rel="self" href="https://u.test/Subscription/B/UsagePoint/1/MeterReading/1"/>
+    <link rel="related" href="https://u.test/Subscription/B/ReadingType/1"/>
+    <content><espi:MeterReading/></content>
+  </entry>
+  <entry>
+    <link rel="up" href="https://u.test/Subscription/A/UsagePoint/1/MeterReading/1/IntervalBlock"/>
+    <content><espi:IntervalBlock>${mkBlocks(subAReadings)}</espi:IntervalBlock></content>
+  </entry>
+  <entry>
+    <link rel="up" href="https://u.test/Subscription/B/UsagePoint/1/MeterReading/1/IntervalBlock"/>
+    <content><espi:IntervalBlock>${mkBlocks(subBReadings)}</espi:IntervalBlock></content>
+  </entry>
+</feed>`;
+    const { mapped } = endToEndXml(xml);
+    // Must resolve Subscription A's own ReadingType (-3 -> 30 A), NOT Subscription B's ReadingType/1 (mult 0 -> 30,000 A)
+    assert.ok(Math.abs(mapped.maxAmps - 30) < 1e-6);
+  });
+
+  it('Scenario 27 (Issue #49): merges conflicting duplicate timestamps deterministically via Math.max and flags mixed durations', () => {
+    const base = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 1_200);
+    // Inject conflicting duplicate at index 200: 2,400 Wh vs 9,600 Wh (40 A peak)
+    const highFirst = [
+      ...base.slice(0, 200),
+      { start: start2024 + 200 * 3600, duration: 3600, value: 9_600 },
+      { start: start2024 + 200 * 3600, duration: 3600, value: 2_400 },
+      ...base.slice(201)
+    ];
+    const lowFirst = [
+      ...base.slice(0, 200),
+      { start: start2024 + 200 * 3600, duration: 3600, value: 2_400 },
+      { start: start2024 + 200 * 3600, duration: 3600, value: 9_600 },
+      ...base.slice(201)
+    ];
+    const mk = (readings: SyntheticReading[]) =>
+      buildGreenButtonXml({
+        streams: [
+          {
+            meterReadingId: 'MR-DUP',
+            readingTypeId: 'RT-DUP',
+            flowDirection: 1,
+            accumulationBehaviour: 4,
+            intervalLength: 3600,
+            powerOfTenMultiplier: 0,
+            readings
+          }
+        ]
+      });
+
+    const r1 = endToEndXml(mk(highFirst));
+    const r2 = endToEndXml(mk(lowFirst));
+    assert.deepStrictEqual(r2.preview.rows, r1.preview.rows);
+    assert.ok(Math.abs(r1.mapped.maxAmps - 40) < 1e-6);
+    assert.ok(r1.preview.warnings?.some((w) => w.includes('Resolved 1 duplicate timestamp with conflicting values')));
+
+    // Mixed non-zero durations within the selected stream trigger a warning
+    const mixedDur = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 1_200);
+    mixedDur[10] = { ...mixedDur[10], duration: 1800 };
+    const rMixed = endToEndXml(mk(mixedDur));
+    assert.ok(rMixed.preview.warnings?.some((w) => w.includes('Mixed interval durations')));
+  });
+
+  it('Scenario 28: reports missing days when coverage < 1 year and warns (non-blocking) when data is older than 1 year', () => {
+    // 300-day XML -> rejects with missing days (~65 days missing; 300 days provided)
+    const days300 = makeSeries(start2024, 300 * 24, 3600, () => 1_200);
+    const shortXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-300D',
+          readingTypeId: 'RT-300D',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: days300
+        }
+      ]
+    });
+    assert.throws(
+      () => parseGreenButtonXml(shortXml),
+      /At least one year of data is required \(about 65 days missing; 300 days provided\)/
+    );
+
+    // 364-day CSV -> rejects via enforceYearWindow with singular "about 1 day missing; 364 days provided"
+    const csvRows364 = Array.from({ length: 364 * 24 }, (_, i) => ({
+      timestamp: new Date(Date.UTC(2025, 0, 1, i)).toISOString(),
+      kwh: '1.5'
+    }));
+    assert.throws(
+      () =>
+        mapRecords(
+          { columns: ['timestamp', 'kwh'], rows: csvRows364 },
+          { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+        ),
+      /At least one year of data is required \(about 1 day missing; 364 days provided\)/
+    );
+
+    // Stale data (> 12 months old): succeeds and emits stale-data warning with last reading date
+    const oldEnd = new Date('2024-06-15T12:00:00.000Z');
+    const nowRef = new Date('2026-12-24T12:00:00.000Z');
+    const staleMsg = buildStaleDataWarning(oldEnd, nowRef);
+    assert.ok(staleMsg && staleMsg.includes('2024-06-15') && staleMsg.includes('more than 12 months ago'));
+
+    // Recent data (within last 12 months): no stale warning
+    const recentEnd = new Date('2026-06-15T12:00:00.000Z');
+    assert.strictEqual(buildStaleDataWarning(recentEnd, nowRef), undefined);
+
+    // Full end-to-end XML from 2021 still completes mapping (non-blocking) and surfaces stale warning in MappingResult.warnings
+    const start2021 = Date.UTC(2021, 0, 1, 5, 0, 0) / 1000;
+    const oldXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-OLD',
+          readingTypeId: 'RT-OLD',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: makeSeries(start2021, HOURS_PER_YEAR, 3600, (i) => (i === 50 ? 4_800 : 1_200))
+        }
+      ]
+    });
+    const oldRes = endToEndXml(oldXml);
+    assert.strictEqual(oldRes.mapped.data.length, HOURS_PER_YEAR);
+    assert.ok(Math.abs(oldRes.mapped.maxAmps - 20) < 1e-6);
+    assert.ok(oldRes.mapped.warnings?.some((w) => w.includes('Historical data may be outdated: the latest reading is from 2022-01-01')));
   });
 });

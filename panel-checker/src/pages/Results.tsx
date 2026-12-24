@@ -28,6 +28,12 @@ export default function Results({ analysis, jurisdictionId, onJurisdictionChange
   const hasIntervalData = analysis.source === 'file' && analysis.data.length > 0;
   const manualMode = analysis.source === 'manual' && !!analysis.manualPeak;
   const smocMode = analysis.mode === 'ns-power-smoc';
+  const parseWarnings =
+    analysis.parseWarnings && analysis.parseWarnings.length
+      ? analysis.parseWarnings
+      : analysis.parseWarning
+        ? [analysis.parseWarning]
+        : [];
 
   if (!hasIntervalData && !manualMode) {
     return (
@@ -66,9 +72,11 @@ export default function Results({ analysis, jurisdictionId, onJurisdictionChange
           {copy.results.smocBanner}
         </div>
       )}
-      {analysis.parseWarning && (
-        <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-          {translateError(analysis.parseWarning)}
+      {parseWarnings.length > 0 && (
+        <div role="status" className="space-y-1.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          {parseWarnings.map((warning) => (
+            <p key={warning}>{translateError(warning)}</p>
+          ))}
         </div>
       )}
       <section className="space-y-6">

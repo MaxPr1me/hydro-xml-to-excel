@@ -54,17 +54,31 @@ export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisR
     setResult(null);
   };
 
+  const mergeWarnings = (meta?: UploadMetadata, mappingResult?: MappingResult): string[] | undefined => {
+    const merged: string[] = [];
+    const add = (list?: Array<string | undefined>) => {
+      list?.forEach((item) => {
+        if (item && !merged.includes(item)) merged.push(item);
+      });
+    };
+    add(meta?.warnings ?? (meta?.warning ? [meta.warning] : undefined));
+    add(mappingResult?.warnings);
+    return merged.length ? merged : undefined;
+  };
+
   const handleMapping = (mappingResult: MappingResult) => {
     setResult(mappingResult);
     trackMapping(mappingResult, uploadMode);
     trackAnalysisRun({ mode: toAnalyticsMode(uploadMode), method: 'verified', hasData: true });
+    const parseWarnings = mergeWarnings(uploadMeta, mappingResult);
     onAnalysisReady({
       source: 'file',
       data: mappingResult.data,
       mode: uploadMode,
       sourceFileName: uploadMeta?.fileName,
       sourceFormat: uploadMeta?.format,
-      parseWarning: uploadMeta?.warning
+      parseWarning: parseWarnings?.[0],
+      parseWarnings
     });
   };
 
@@ -74,13 +88,15 @@ export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisR
     setResult(mappingResult);
     trackMapping(mappingResult, uploadMode);
     trackAnalysisRun({ mode: toAnalyticsMode(uploadMode), method: 'verified', hasData: true });
+    const parseWarnings = mergeWarnings(meta, mappingResult);
     onAnalysisReady({
       source: 'file',
       data: mappingResult.data,
       mode: uploadMode,
       sourceFileName: meta?.fileName,
       sourceFormat: meta?.format,
-      parseWarning: meta?.warning
+      parseWarning: parseWarnings?.[0],
+      parseWarnings
     });
   };
 

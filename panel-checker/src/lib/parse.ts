@@ -6,9 +6,11 @@ import { loadXlsx, type ExcelDate, type SheetDataModule } from './xlsxLoader';
 
 const ACCEPTED_CADENCE = [15, 30, 60];
 const MAX_CADENCE_SAMPLE = 50;
+const MAX_GREEN_BUTTON_DELTA_SAMPLE = 500;
 const CADENCE_TOLERANCE_MINUTES = 1;
 const MS_PER_MINUTE = 60_000;
-const MS_PER_YEAR = 365 * 24 * 60 * MS_PER_MINUTE;
+const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
+const MS_PER_YEAR = 365 * MS_PER_DAY;
 const ESPI_NS = 'http://naesb.org/espi';
 const ATOM_NS = 'http://www.w3.org/2005/Atom';
 const ESPI_FLOW_FORWARD = 1;
@@ -428,6 +430,8 @@ export interface GreenButtonReading {
   /** Interval start in epoch seconds (UTC), as stored in the file. */
   start: number;
   value: number;
+  /** Optional interval duration in seconds from <timePeriod><duration>. */
+  duration?: number | null;
 }
 
 export interface GreenButtonReadingType {
@@ -445,6 +449,10 @@ export interface GreenButtonStream {
   readings: GreenButtonReading[];
   /** Parent UsagePoint ServiceCategory/kind when present (0 = electricity). */
   serviceKind?: number | null;
+  /** Bound LocalTimeParameters tzOffset in seconds for the parent UsagePoint when present. */
+  tzOffsetSeconds?: number | null;
+  /** Scoped meter key used for deterministic tie-breaking across multiple meters. */
+  meterKey?: string;
 }
 
 export interface GreenButtonFeed {
@@ -478,24 +486,54 @@ function readIntervalReadings(parent: Element | Document): GreenButtonReading[] 
   return Array.from(parent.getElementsByTagNameNS(ESPI_NS, 'IntervalReading')).map((node) => {
     const startText = node.getElementsByTagNameNS(ESPI_NS, 'start')[0]?.textContent?.trim();
     const valueText = node.getElementsByTagNameNS(ESPI_NS, 'value')[0]?.textContent?.trim();
+    const durationText = node.getElementsByTagNameNS(ESPI_NS, 'duration')[0]?.textContent?.trim();
+    const duration = durationText ? Number(durationText) : null;
     return {
       start: startText ? Number(startText) : Number.NaN,
-      value: valueText ? Number(valueText) : Number.NaN
+      value: valueText ? Number(valueText) : Number.NaN,
+      duration: duration !== null && Number.isFinite(duration) ? duration : null
     };
   });
 }
 
+function normalizeHrefPath(href: string): string {
+  const trimmed = href.trim();
+  if (!trimmed) {
+    return '';
+  }
+  const withoutOrigin = trimmed.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^/?#]*/, '');
+  const withoutQuery = withoutOrigin.split(/[?#]/)[0].replace(/\/+$/, '');
+  if (!withoutQuery) {
+    return '';
+  }
+  return withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+}
+
 function usagePointKey(href: string): string | null {
-  return href.match(/\/UsagePoint\/[^/?#]+/)?.[0] ?? null;
+  const path = normalizeHrefPath(href);
+  return path.match(/(?:\/Subscription\/[^/]+)?\/UsagePoint\/[^/]+/)?.[0] ?? null;
 }
 
 function readingTypeKey(href: string): string | null {
-  return href.match(/\/ReadingType\/[^/?#]+/)?.[0] ?? null;
+  const path = normalizeHrefPath(href);
+  return path.match(/\/ReadingType\/[^/]+/)?.[0] ?? null;
 }
 
-// IntervalBlock hrefs (".../MeterReading/{id}/IntervalBlock[/{id}]") reduce to the same key as their MeterReading.
+function localTimeParametersKey(href: string): string | null {
+  const path = normalizeHrefPath(href);
+  return path.match(/\/LocalTimeParameters\/[^/]+/)?.[0] ?? null;
+}
+
+// IntervalBlock hrefs (".../MeterReading/{id}/IntervalBlock[/{id}]") and relative links
+// ("MeterReading/{id}/IntervalBlock") reduce to the same scoped key as their MeterReading.
 function meterReadingKey(href: string): string | null {
-  return href.match(/(?:\/UsagePoint\/[^/?#]+)?\/MeterReading\/[^/?#]+/)?.[0] ?? null;
+  const path = normalizeHrefPath(href);
+  return path.match(/(?:\/Subscription\/[^/]+)?(?:\/UsagePoint\/[^/]+)?\/MeterReading\/[^/]+/)?.[0] ?? null;
+}
+
+function meterReadingSuffixKey(href: string): string | null {
+  const path = normalizeHrefPath(href);
+  return path.match(/\/MeterReading\/[^/]+/)?.[0] ?? null;
 }
 
 function isElectricCommodity(commodity: number | null | undefined): boolean {
@@ -526,29 +564,66 @@ function isCumulativeAccumulation(accumulationBehaviour: number | null | undefin
 
 function readGreenButtonFeed(doc: Document): GreenButtonFeed {
   const usagePointServiceKinds = new Map<string, number>();
+  const usagePointServiceKindsBySuffix = new Map<string, number>();
+  const usagePointLtpHrefs = new Map<string, string>();
+  const ltpByPath = new Map<string, number>();
+  const ltpBySuffix = new Map<string, number>();
   const serviceKinds: number[] = [];
   const allReadingTypes: GreenButtonReadingType[] = [];
-  const readingTypes = new Map<string, GreenButtonReadingType>();
-  const meterReadingTypes = new Map<string, string>();
-  const meterUsagePoints = new Map<string, string>();
-  const meterReadings = new Map<string, GreenButtonReading[]>();
+  const readingTypesByPath = new Map<string, GreenButtonReadingType>();
+  const readingTypesBySuffix = new Map<string, GreenButtonReadingType>();
+  const meterReadingTypeHrefs = new Map<string, string>();
+  const meterUsagePointHrefs = new Map<string, string>();
+  const meterKeyBySuffix = new Map<string, string[]>();
+  const rawIntervalBlocks: Array<{
+    links: Array<{ rel: string; href: string; type: string }>;
+    readings: GreenButtonReading[];
+  }> = [];
 
   Array.from(doc.getElementsByTagNameNS(ATOM_NS, 'entry')).forEach((entry) => {
     const links = Array.from(entry.getElementsByTagNameNS(ATOM_NS, 'link')).map((link) => ({
       rel: link.getAttribute('rel') ?? '',
-      href: link.getAttribute('href') ?? ''
+      href: link.getAttribute('href') ?? '',
+      type: link.getAttribute('type') ?? ''
     }));
     const selfHref = links.find((link) => link.rel === 'self')?.href ?? '';
+    const selfPath = normalizeHrefPath(selfHref);
+
+    const localTimeParams = entry.getElementsByTagNameNS(ESPI_NS, 'LocalTimeParameters')[0];
+    if (localTimeParams) {
+      const tz = espiNumber(localTimeParams, 'tzOffset');
+      if (tz !== null) {
+        if (selfPath) {
+          ltpByPath.set(selfPath, tz);
+        }
+        const suffix = localTimeParametersKey(selfHref);
+        if (suffix) {
+          ltpBySuffix.set(suffix, tz);
+        }
+      }
+      return;
+    }
 
     const usagePoint = entry.getElementsByTagNameNS(ESPI_NS, 'UsagePoint')[0];
     if (usagePoint) {
       const serviceCategory = usagePoint.getElementsByTagNameNS(ESPI_NS, 'ServiceCategory')[0];
       const serviceKind = serviceCategory ? espiNumber(serviceCategory, 'kind') : null;
+      const upKey = usagePointKey(selfHref);
+      const ltpHref = links
+        .filter((link) => link.rel === 'related')
+        .map((link) => link.href)
+        .find((href) => Boolean(localTimeParametersKey(href)));
+      if (ltpHref) {
+        if (selfPath) usagePointLtpHrefs.set(selfPath, ltpHref);
+        if (upKey) usagePointLtpHrefs.set(upKey, ltpHref);
+      }
       if (serviceKind !== null) {
         serviceKinds.push(serviceKind);
-        const upKey = usagePointKey(selfHref);
+        if (selfPath) usagePointServiceKinds.set(selfPath, serviceKind);
         if (upKey) {
           usagePointServiceKinds.set(upKey, serviceKind);
+          const bareUp = upKey.match(/\/UsagePoint\/[^/]+/)?.[0];
+          if (bareUp) usagePointServiceKindsBySuffix.set(bareUp, serviceKind);
         }
       }
       return;
@@ -566,9 +641,12 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
         kind: espiNumber(readingType, 'kind')
       };
       allReadingTypes.push(descriptor);
-      const key = readingTypeKey(selfHref);
-      if (key) {
-        readingTypes.set(key, descriptor);
+      if (selfPath) {
+        readingTypesByPath.set(selfPath, descriptor);
+      }
+      const suffix = readingTypeKey(selfHref);
+      if (suffix) {
+        readingTypesBySuffix.set(suffix, descriptor);
       }
       return;
     }
@@ -576,37 +654,84 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     if (entry.getElementsByTagNameNS(ESPI_NS, 'MeterReading')[0]) {
       const meterKey = meterReadingKey(selfHref);
       const upHref = links.find((link) => link.rel === 'up')?.href ?? '';
-      const upKey =
-        usagePointKey(selfHref) ??
-        usagePointKey(upHref) ??
+      const upLinkHref =
+        (usagePointKey(selfHref) ? selfHref : null) ??
+        (usagePointKey(upHref) ? upHref : null) ??
         links
           .filter((link) => link.rel === 'related')
-          .map((link) => usagePointKey(link.href))
-          .find((key): key is string => Boolean(key)) ??
+          .map((link) => link.href)
+          .find((href) => Boolean(usagePointKey(href))) ??
         null;
-      const typeKey = links
+      const typeHref = links
         .filter((link) => link.rel === 'related')
-        .map((link) => readingTypeKey(link.href))
-        .find((key): key is string => Boolean(key));
-      if (meterKey && upKey) {
-        meterUsagePoints.set(meterKey, upKey);
-      }
-      if (meterKey && typeKey) {
-        meterReadingTypes.set(meterKey, typeKey);
+        .map((link) => link.href)
+        .find((href) => Boolean(readingTypeKey(href)));
+      if (meterKey) {
+        const suffix = meterReadingSuffixKey(selfHref);
+        if (suffix) {
+          const list = meterKeyBySuffix.get(suffix) ?? [];
+          if (!list.includes(meterKey)) list.push(meterKey);
+          meterKeyBySuffix.set(suffix, list);
+        }
+        if (upLinkHref) {
+          meterUsagePointHrefs.set(meterKey, upLinkHref);
+        }
+        if (typeHref) {
+          meterReadingTypeHrefs.set(meterKey, typeHref);
+        }
       }
       return;
     }
 
     if (entry.getElementsByTagNameNS(ESPI_NS, 'IntervalBlock')[0]) {
-      const upHref = links.find((link) => link.rel === 'up')?.href ?? '';
-      const meterKey = meterReadingKey(upHref) ?? meterReadingKey(selfHref);
-      if (!meterKey) {
-        return;
-      }
-      const list = meterReadings.get(meterKey) ?? [];
-      readIntervalReadings(entry).forEach((reading) => list.push(reading));
-      meterReadings.set(meterKey, list);
+      rawIntervalBlocks.push({ links, readings: readIntervalReadings(entry) });
     }
+  });
+
+  // Resolve each IntervalBlock to its parent MeterReading across rel="up", rel="self", and rel="related".
+  const meterReadings = new Map<string, GreenButtonReading[]>();
+  const resolveMeterKeyFromLinks = (
+    links: Array<{ rel: string; href: string; type: string }>
+  ): string | null => {
+    const orderedHrefs: string[] = [];
+    const upHref = links.find((link) => link.rel === 'up')?.href;
+    const selfHref = links.find((link) => link.rel === 'self')?.href;
+    if (upHref) orderedHrefs.push(upHref);
+    if (selfHref) orderedHrefs.push(selfHref);
+    links
+      .filter((link) => link.rel === 'related' && link.type.toLowerCase().includes('meterreading'))
+      .forEach((link) => orderedHrefs.push(link.href));
+    links
+      .filter((link) => link.rel === 'related' && !link.type.toLowerCase().includes('meterreading'))
+      .forEach((link) => orderedHrefs.push(link.href));
+
+    for (const href of orderedHrefs) {
+      const candidate = meterReadingKey(href);
+      if (candidate && meterReadingTypeHrefs.has(candidate)) {
+        return candidate;
+      }
+      const suffix = meterReadingSuffixKey(href);
+      if (suffix) {
+        const matches = meterKeyBySuffix.get(suffix);
+        if (matches && matches.length === 1) {
+          return matches[0];
+        }
+      }
+      if (candidate) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  rawIntervalBlocks.forEach(({ links, readings }) => {
+    const meterKey = resolveMeterKeyFromLinks(links);
+    if (!meterKey) {
+      return;
+    }
+    const list = meterReadings.get(meterKey) ?? [];
+    readings.forEach((reading) => list.push(reading));
+    meterReadings.set(meterKey, list);
   });
 
   // Also inspect document-level UsagePoint / ReadingType elements for legacy XMLs without Atom <entry> wrappers.
@@ -646,23 +771,55 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
     )
   );
 
-  const singleUsagePointKind =
-    usagePointServiceKinds.size === 1 ? Array.from(usagePointServiceKinds.values())[0] : null;
+  const uniqueServiceKinds = Array.from(new Set(serviceKinds));
+  const singleUsagePointKind = uniqueServiceKinds.length === 1 ? uniqueServiceKinds[0] : null;
+  const docTzOffsetSeconds = espiNumber(doc, 'tzOffset') ?? 0;
+
+  const resolveReadingType = (href: string): GreenButtonReadingType | undefined => {
+    const exactPath = normalizeHrefPath(href);
+    if (exactPath && readingTypesByPath.has(exactPath)) {
+      return readingTypesByPath.get(exactPath);
+    }
+    const suffix = readingTypeKey(href);
+    return suffix ? readingTypesBySuffix.get(suffix) : undefined;
+  };
+
+  const resolveLtpOffset = (href: string): number | null => {
+    const exactPath = normalizeHrefPath(href);
+    if (exactPath && ltpByPath.has(exactPath)) {
+      return ltpByPath.get(exactPath) ?? null;
+    }
+    const suffix = localTimeParametersKey(href);
+    return suffix ? (ltpBySuffix.get(suffix) ?? null) : null;
+  };
 
   const streams: GreenButtonStream[] = [];
-  meterReadingTypes.forEach((typeKey, meterKey) => {
-    const readingType = readingTypes.get(typeKey);
+  meterReadingTypeHrefs.forEach((typeHref, meterKey) => {
+    const readingType = resolveReadingType(typeHref);
     const readings = meterReadings.get(meterKey);
     if (readingType && readings?.length) {
-      const upKey = meterUsagePoints.get(meterKey);
-      const serviceKind = upKey ? (usagePointServiceKinds.get(upKey) ?? null) : singleUsagePointKind;
-      streams.push({ readingType, readings, serviceKind });
+      const upHref = meterUsagePointHrefs.get(meterKey);
+      const upPath = upHref ? normalizeHrefPath(upHref) : '';
+      const upKey = upHref ? usagePointKey(upHref) : null;
+      const bareUp = upKey?.match(/\/UsagePoint\/[^/]+/)?.[0] ?? null;
+
+      const serviceKind =
+        (upPath ? usagePointServiceKinds.get(upPath) : undefined) ??
+        (upKey ? usagePointServiceKinds.get(upKey) : undefined) ??
+        (bareUp ? usagePointServiceKindsBySuffix.get(bareUp) : undefined) ??
+        singleUsagePointKind;
+
+      const boundLtpHref =
+        (upPath ? usagePointLtpHrefs.get(upPath) : undefined) ??
+        (upKey ? usagePointLtpHrefs.get(upKey) : undefined);
+      const tzOffsetSeconds = boundLtpHref ? resolveLtpOffset(boundLtpHref) : null;
+
+      streams.push({ readingType, readings, serviceKind, tzOffsetSeconds, meterKey });
     }
   });
 
-  const tzOffsetSeconds = espiNumber(doc, 'tzOffset') ?? 0;
   return {
-    tzOffsetSeconds,
+    tzOffsetSeconds: docTzOffsetSeconds,
     streams,
     allReadings: readIntervalReadings(doc),
     firstMultiplier: espiNumber(doc, 'powerOfTenMultiplier') ?? 0,
@@ -673,12 +830,139 @@ function readGreenButtonFeed(doc: Document): GreenButtonFeed {
   };
 }
 
+interface NormalizedGreenButtonSeries {
+  samples: Array<{ startSeconds: number; rawValue: number; duration: number | null }>;
+  conflictingDuplicateCount: number;
+  hasMixedDurations: boolean;
+  deltaSeconds: number;
+  spanMs: number;
+  maxRaw: number;
+}
+
+/**
+ * Deduplicates readings deterministically (keeping Math.max on duplicate timestamps so Atom entry
+ * ordering never alters peak values), infers cadence via modal consecutive difference (never just
+ * the first two points), and audits per-reading duration consistency.
+ */
+function normalizeGreenButtonReadings(
+  readings: GreenButtonReading[],
+  declaredIntervalLength?: number | null
+): NormalizedGreenButtonSeries {
+  const byStart = new Map<number, { rawValue: number; duration: number | null; conflicted: boolean }>();
+  const positiveDurations = new Set<number>();
+
+  readings.forEach(({ start, value, duration }) => {
+    if (!Number.isFinite(start) || !Number.isFinite(value)) {
+      return;
+    }
+    const validDuration = duration != null && Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null;
+    if (validDuration !== null) {
+      positiveDurations.add(validDuration);
+    }
+    const existing = byStart.get(start);
+    if (!existing) {
+      byStart.set(start, { rawValue: value, duration: validDuration, conflicted: false });
+      return;
+    }
+    if (existing.rawValue !== value) {
+      existing.conflicted = true;
+    }
+    if (value > existing.rawValue) {
+      existing.rawValue = value;
+      if (validDuration !== null) {
+        existing.duration = validDuration;
+      }
+    }
+  });
+
+  let conflictingDuplicateCount = 0;
+  let maxRaw = Number.NEGATIVE_INFINITY;
+  const samples: Array<{ startSeconds: number; rawValue: number; duration: number | null }> = [];
+  byStart.forEach((entry, startSeconds) => {
+    if (entry.conflicted) {
+      conflictingDuplicateCount += 1;
+    }
+    if (entry.rawValue > maxRaw) {
+      maxRaw = entry.rawValue;
+    }
+    samples.push({ startSeconds, rawValue: entry.rawValue, duration: entry.duration });
+  });
+
+  samples.sort((a, b) => a.startSeconds - b.startSeconds);
+
+  const deltaSeconds = inferGreenButtonDeltaSeconds(samples, declaredIntervalLength);
+  const spanMs =
+    samples.length > 1 ? (samples[samples.length - 1].startSeconds - samples[0].startSeconds) * 1000 : 0;
+
+  return {
+    samples,
+    conflictingDuplicateCount,
+    hasMixedDurations: positiveDurations.size > 1,
+    deltaSeconds,
+    spanMs,
+    maxRaw: Number.isFinite(maxRaw) ? maxRaw : 0
+  };
+}
+
+function inferGreenButtonDeltaSeconds(
+  sortedSamples: Array<{ startSeconds: number; duration: number | null }>,
+  declaredIntervalLength?: number | null
+): number {
+  const positiveDiffs: number[] = [];
+  const limit = Math.min(sortedSamples.length, MAX_GREEN_BUTTON_DELTA_SAMPLE + 1);
+  for (let i = 1; i < limit; i += 1) {
+    const diff = Math.round(sortedSamples[i].startSeconds - sortedSamples[i - 1].startSeconds);
+    if (diff > 0) {
+      positiveDiffs.push(diff);
+    }
+  }
+
+  const modalDelta = positiveDiffs.length ? mode(positiveDiffs) : null;
+  const declared =
+    declaredIntervalLength != null && Number.isFinite(declaredIntervalLength) && declaredIntervalLength > 0
+      ? Math.round(declaredIntervalLength)
+      : null;
+
+  if (declared !== null) {
+    if (modalDelta === null) {
+      return declared;
+    }
+    const matchesModal = Math.abs(modalDelta - declared) <= 60;
+    const dividesModal = modalDelta > declared && modalDelta % declared === 0;
+    if (matchesModal || dividesModal) {
+      return declared;
+    }
+    return modalDelta;
+  }
+
+  if (modalDelta !== null) {
+    return modalDelta;
+  }
+
+  const durations = sortedSamples
+    .map((s) => s.duration)
+    .filter((d): d is number => d !== null && d > 0);
+  if (durations.length) {
+    return mode(durations);
+  }
+
+  return 60 * 60;
+}
+
+interface SelectedGreenButtonStream {
+  series: NormalizedGreenButtonSeries;
+  multiplier: number;
+  tzOffsetSeconds: number;
+  selectedFromLinkedStream: boolean;
+  warnings: string[];
+}
+
 // Feeds can mix commodities (electricity, gas, water), units (Wh, W, VArh, VAh, therms), and flow directions
 // (delivered, net, solar export, cumulative registers). Only delivered real electrical energy in Watt-hours
 // (ServiceCategory/kind 0, electric commodity, uom 72, kind 12, flowDirection 1, accumulationBehaviour 4)
-// is eligible for Wh -> kWh -> Amps conversion. The finest interval wins, then the stream with the most readings.
-// Compatibility fallback to allReadings is restricted strictly to unlinked single-stream legacy exports.
-function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButtonReading[]; multiplier: number } {
+// is eligible for Wh -> kWh -> Amps conversion. Eligible full-year streams are ranked first, then finest cadence,
+// then completeness. Fallback to allReadings is restricted strictly to unlinked single-stream legacy exports.
+function selectGreenButtonReadings(feed: GreenButtonFeed): SelectedGreenButtonStream {
   if (feed.streams.length > 0) {
     const electricStreams = feed.streams.filter(isElectricStream);
     if (!electricStreams.length) {
@@ -694,20 +978,55 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButt
       );
     }
 
-    const candidates = whElectricStreams
-      .filter(
-        (stream) =>
-          stream.readingType.flowDirection === ESPI_FLOW_FORWARD &&
-          stream.readingType.accumulationBehaviour === ESPI_ACCUMULATION_DELTA_DATA
-      )
-      .sort(
-        (a, b) =>
-          (a.readingType.intervalLength ?? Number.POSITIVE_INFINITY) -
-            (b.readingType.intervalLength ?? Number.POSITIVE_INFINITY) || b.readings.length - a.readings.length
+    const deliveredStreams = whElectricStreams.filter(
+      (stream) =>
+        stream.readingType.flowDirection === ESPI_FLOW_FORWARD &&
+        stream.readingType.accumulationBehaviour === ESPI_ACCUMULATION_DELTA_DATA
+    );
+
+    if (deliveredStreams.length > 0) {
+      const evaluated = deliveredStreams.map((stream) => {
+        const series = normalizeGreenButtonReadings(stream.readings, stream.readingType.intervalLength);
+        const isSupportedCadence = series.deltaSeconds > 0 && series.deltaSeconds <= 60 * 60;
+        const isFullYear =
+          series.samples.length > 1 && series.spanMs >= MS_PER_YEAR - series.deltaSeconds * 1000;
+        return {
+          stream,
+          series,
+          isSupportedCadence,
+          isEligible: isSupportedCadence && isFullYear
+        };
+      });
+
+      evaluated.sort((a, b) => {
+        if (a.isEligible !== b.isEligible) return a.isEligible ? -1 : 1;
+        if (a.isSupportedCadence !== b.isSupportedCadence) return a.isSupportedCadence ? -1 : 1;
+        if (a.series.deltaSeconds !== b.series.deltaSeconds) return a.series.deltaSeconds - b.series.deltaSeconds;
+        if (a.series.samples.length !== b.series.samples.length) {
+          return b.series.samples.length - a.series.samples.length;
+        }
+        if (a.series.maxRaw !== b.series.maxRaw) return b.series.maxRaw - a.series.maxRaw;
+        return (a.stream.meterKey ?? '').localeCompare(b.stream.meterKey ?? '');
+      });
+
+      const winner = evaluated[0];
+      const warnings: string[] = [];
+      const sameTierEligible = evaluated.filter(
+        (candidate) => candidate.isEligible && candidate.series.deltaSeconds === winner.series.deltaSeconds
       );
-    const chosen = candidates[0];
-    if (chosen) {
-      return { readings: chosen.readings, multiplier: chosen.readingType.powerOfTenMultiplier ?? 0 };
+      if (sameTierEligible.length > 1) {
+        warnings.push(
+          `Multiple eligible electricity streams (${sameTierEligible.length}) were found in this Green Button XML; the most complete stream was selected automatically.`
+        );
+      }
+
+      return {
+        series: winner.series,
+        multiplier: winner.stream.readingType.powerOfTenMultiplier ?? 0,
+        tzOffsetSeconds: winner.stream.tzOffsetSeconds ?? feed.tzOffsetSeconds,
+        selectedFromLinkedStream: true,
+        warnings
+      };
     }
 
     // Typed/linked streams exist without an eligible delivered Wh deltaData stream — never fall back to allReadings.
@@ -752,6 +1071,7 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButt
       )
     );
 
+  let legacyIntervalLength: number | null = null;
   if (readingTypes.length) {
     const electricTypes = readingTypes.filter((rt) => isElectricCommodity(rt.commodity));
     if (!electricTypes.length) {
@@ -784,13 +1104,20 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): { readings: GreenButt
         'Uploaded Green Button XML does not contain a delivered interval electricity consumption stream (only export, net, or cumulative register streams were found).'
       );
     }
+    legacyIntervalLength = single.intervalLength;
   } else if (readingTypeCount > 1 || distinctMultipliers.length > 1) {
     throw new Error(
       'Uploaded Green Button XML contains multiple or conflicting ReadingType definitions without valid stream links and cannot be safely combined.'
     );
   }
 
-  return { readings: feed.allReadings, multiplier: feed.firstMultiplier };
+  return {
+    series: normalizeGreenButtonReadings(feed.allReadings, legacyIntervalLength),
+    multiplier: feed.firstMultiplier,
+    tzOffsetSeconds: feed.tzOffsetSeconds,
+    selectedFromLinkedStream: false,
+    warnings: []
+  };
 }
 
 export interface WhScaleResolution {
@@ -882,6 +1209,37 @@ export function resolveWhToKwhScaleFactor(
   return { scaleFactor: standardScale, compatibilityAdjusted: false };
 }
 
+function formatUtcIsoDate(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function buildInsufficientCoverageError(spanMs: number, intervalMs: number): Error {
+  const coveredMs = Math.max(0, spanMs + intervalMs);
+  const missingMs = Math.max(1, MS_PER_YEAR - coveredMs);
+  const coveredDays = Math.max(0, Math.floor(coveredMs / MS_PER_DAY));
+  const missingDays = Math.max(1, Math.ceil(missingMs / MS_PER_DAY));
+  const missingUnit = missingDays === 1 ? 'day' : 'days';
+  const coveredUnit = coveredDays === 1 ? 'day' : 'days';
+  return new Error(
+    `Not enough data for analysis. At least one year of data is required (about ${missingDays} ${missingUnit} missing; ${coveredDays} ${coveredUnit} provided).`
+  );
+}
+
+/**
+ * Warns when the final reading in a dataset is older than 12 months (365 days) relative to `now`.
+ * Does NOT block analysis or navigation to Results so historical/case-study files remain usable.
+ */
+export function buildStaleDataWarning(coverageEnd: Date, now: Date = new Date()): string | undefined {
+  if (now.getTime() - coverageEnd.getTime() > MS_PER_YEAR) {
+    const lastDate = formatUtcIsoDate(coverageEnd);
+    return `Historical data may be outdated: the latest reading is from ${lastDate} (more than 12 months ago). Calculations are supposed to use the latest year of utility data; confirm acceptance with the AHJ.`;
+  }
+  return undefined;
+}
+
 export function parseGreenButtonXml(text: string): CsvPreview {
   return buildGreenButtonPreview(readGreenButtonFeed(parseXml(text)));
 }
@@ -891,49 +1249,56 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
     throw new Error('No valid data found in the XML file.');
   }
 
-  const { readings, multiplier } = selectGreenButtonReadings(feed);
-
-  const seenStarts = new Set<number>();
-  const samples: Array<{ startSeconds: number; rawValue: number }> = [];
-
-  readings.forEach(({ start, value }) => {
-    if (!Number.isFinite(start) || !Number.isFinite(value) || seenStarts.has(start)) {
-      return;
-    }
-    seenStarts.add(start);
-    samples.push({ startSeconds: start, rawValue: value });
-  });
+  const selected = selectGreenButtonReadings(feed);
+  const { series, multiplier, tzOffsetSeconds, selectedFromLinkedStream } = selected;
+  const { samples, deltaSeconds, spanMs, conflictingDuplicateCount, hasMixedDurations } = series;
 
   if (!samples.length) {
     throw new Error('No valid data found in the XML file.');
-  }
-
-  samples.sort((a, b) => a.startSeconds - b.startSeconds);
-
-  const deltaSeconds = samples.length > 1 ? samples[1].startSeconds - samples[0].startSeconds : 60 * 60;
-
-  // Same tolerance as enforceYearWindow: a full year of intervals spans one interval less than 365 days.
-  const coverageMs = (samples[samples.length - 1].startSeconds - samples[0].startSeconds) * 1000;
-  if (coverageMs < MS_PER_YEAR - deltaSeconds * 1000) {
-    throw new Error('Not enough data for analysis. At least one year of data is required.');
   }
 
   if (deltaSeconds > 60 * 60) {
     throw new Error(`Data timestep is larger than 1 hour: ${Math.round(deltaSeconds / 60)} minutes.`);
   }
 
-  // Timestamps stay true UTC instants; tzOffset is only used to keep hourly rows on local clock hours
-  // (needed for half-hour zones such as Newfoundland).
-  const isLocalHourStart = (startSeconds: number) =>
-    (((startSeconds + feed.tzOffsetSeconds) % 3600) + 3600) % 3600 === 0;
-  const filteredSamples =
-    deltaSeconds === 60 * 60 ? samples.filter((sample) => isLocalHourStart(sample.startSeconds)) : samples;
+  // Same tolerance as enforceYearWindow: a full year of intervals spans one interval less than 365 days.
+  if (spanMs < MS_PER_YEAR - deltaSeconds * 1000) {
+    throw buildInsufficientCoverageError(spanMs, deltaSeconds * 1000);
+  }
 
-  const { scaleFactor, warning } = resolveWhToKwhScaleFactor(
+  // Properly selected linked deltaData streams never drop rows via isLocalHourStart.
+  // Only legacy unlinked allReadings fallbacks apply local-hour filtering (guarded against emptying >50% of rows).
+  let filteredSamples = samples;
+  if (!selectedFromLinkedStream && deltaSeconds === 60 * 60) {
+    const isLocalHourStart = (startSeconds: number) =>
+      (((startSeconds + tzOffsetSeconds) % 3600) + 3600) % 3600 === 0;
+    const aligned = samples.filter((sample) => isLocalHourStart(sample.startSeconds));
+    if (aligned.length >= samples.length * 0.5) {
+      filteredSamples = aligned;
+    }
+  }
+
+  const warnings: string[] = [...selected.warnings];
+  if (conflictingDuplicateCount > 0) {
+    const label = conflictingDuplicateCount === 1 ? 'duplicate timestamp' : 'duplicate timestamps';
+    warnings.push(
+      `Resolved ${conflictingDuplicateCount} ${label} with conflicting values by keeping the highest reading.`
+    );
+  }
+  if (hasMixedDurations) {
+    warnings.push(
+      'Mixed interval durations were detected within the selected Green Button stream; verify cadence and readings carefully.'
+    );
+  }
+
+  const { scaleFactor, warning: microKwhWarning } = resolveWhToKwhScaleFactor(
     multiplier,
     filteredSamples.length ? filteredSamples : samples,
     deltaSeconds
   );
+  if (microKwhWarning) {
+    warnings.push(microKwhWarning);
+  }
 
   const rows = filteredSamples.map((entry) => {
     const kwh = entry.rawValue * scaleFactor;
@@ -945,9 +1310,10 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
     };
   });
 
-  return warning
-    ? { columns: ['timestamp', 'energy_kwh', 'amps'], rows, warning }
-    : { columns: ['timestamp', 'energy_kwh', 'amps'], rows };
+  if (warnings.length) {
+    return { columns: ['timestamp', 'energy_kwh', 'amps'], rows, warning: warnings[0], warnings };
+  }
+  return { columns: ['timestamp', 'energy_kwh', 'amps'], rows };
 }
 
 export function resolveKnownXmlMapping(preview: CsvPreview): ColumnMapping | null {
@@ -979,6 +1345,7 @@ export interface MappingResult {
   coverageStart: Date;
   coverageEnd: Date;
   maxAmps: number;
+  warnings?: string[];
 }
 
 export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): MappingResult {
@@ -1009,15 +1376,35 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
 
   const trimmed = enforceYearWindow(records);
   const maxAmps = maxDatumAmps(trimmed);
+  const coverageStart = trimmed[0].timestamp;
+  const coverageEnd = trimmed[trimmed.length - 1].timestamp;
+  const warnings = collectUniqueWarnings(preview.warnings ?? (preview.warning ? [preview.warning] : []), [
+    buildStaleDataWarning(coverageEnd)
+  ]);
 
   return {
     data: trimmed,
     cadenceMinutes,
     unit: mapping.unit,
-    coverageStart: trimmed[0].timestamp,
-    coverageEnd: trimmed[trimmed.length - 1].timestamp,
-    maxAmps
+    coverageStart,
+    coverageEnd,
+    maxAmps,
+    ...(warnings.length ? { warnings } : {})
   };
+}
+
+function collectUniqueWarnings(...lists: Array<Array<string | undefined> | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  lists.forEach((list) => {
+    list?.forEach((item) => {
+      if (item && !seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    });
+  });
+  return out;
 }
 
 export async function parseNsPowerSmocExcel(buffer: ArrayBuffer): Promise<MappingResult> {
@@ -1134,14 +1521,18 @@ function mergeDuplicateTimestamps(series: Array<{ timestamp: Date; amps: number 
 function finalizeNsPowerSeries(records: IntervalDatum[], cadenceMinutes: number): MappingResult {
   const trimmed = enforceYearWindow(records);
   const maxAmps = maxDatumAmps(trimmed);
+  const coverageStart = trimmed[0].timestamp;
+  const coverageEnd = trimmed[trimmed.length - 1].timestamp;
+  const staleWarning = buildStaleDataWarning(coverageEnd);
 
   return {
     data: trimmed,
     cadenceMinutes,
     unit: 'Amps',
-    coverageStart: trimmed[0].timestamp,
-    coverageEnd: trimmed[trimmed.length - 1].timestamp,
-    maxAmps
+    coverageStart,
+    coverageEnd,
+    maxAmps,
+    ...(staleWarning ? { warnings: [staleWarning] } : {})
   };
 }
 
@@ -1267,7 +1658,7 @@ function enforceYearWindow(records: IntervalDatum[]): IntervalDatum[] {
   const startMs = records[0].timestamp.getTime();
   const endMs = records[records.length - 1].timestamp.getTime();
   if (endMs - startMs < MS_PER_YEAR - intervalMs) {
-    throw new Error('Upload at least one continuous year of interval data.');
+    throw buildInsufficientCoverageError(endMs - startMs, intervalMs);
   }
   const cutoff = endMs - MS_PER_YEAR;
   const trimmed = records.filter((record) => record.timestamp.getTime() >= cutoff);
@@ -1276,7 +1667,7 @@ function enforceYearWindow(records: IntervalDatum[]): IntervalDatum[] {
   }
   const trimmedSpan = trimmed[trimmed.length - 1].timestamp.getTime() - trimmed[0].timestamp.getTime();
   if (trimmedSpan < MS_PER_YEAR - intervalMs) {
-    throw new Error('We need data covering the most recent 12 months to proceed.');
+    throw buildInsufficientCoverageError(trimmedSpan, intervalMs);
   }
   return trimmed;
 }

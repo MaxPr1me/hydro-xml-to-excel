@@ -290,6 +290,8 @@ export const en = {
       'Uploaded Green Button XML contains multiple or conflicting ReadingType definitions without valid stream links and cannot be safely combined.',
     xmlMicroKwhAdjusted:
       'Utility compatibility adjustment applied: this Green Button XML declared powerOfTenMultiplier=-6 (micro-Wh), but its values were encoded in micro-kWh (1,000x larger). Verify the calculated peak against your utility bill.',
+    xmlMixedDurations:
+      'Mixed interval durations were detected within the selected Green Button stream; verify cadence and readings carefully.',
     pdfSectionRequired: 'At least one section is required to build the PDF.',
     unableGeneratePdf: 'Unable to generate the PDF report.',
     verdictOk: 'Demand appears to be within the main breaker allowance.',
@@ -302,7 +304,15 @@ export const en = {
     timestepOverHour: (minutes: string) => `Data timestep is larger than 1 hour: ${minutes} minutes.`,
     timestepOver60: (minutes: string) => `Data timestep is larger than 60 minutes: ${minutes} minutes.`,
     unexpectedCadence: (expected: string, detected: string) =>
-      `We expected ${expected}-minute data; detected ${detected}-minute cadence.`
+      `We expected ${expected}-minute data; detected ${detected}-minute cadence.`,
+    insufficientCoverageDays: (missingDays: string, coveredDays: string) =>
+      `Not enough data for analysis. At least one year of data is required (about ${missingDays} ${missingDays === '1' ? 'day' : 'days'} missing; ${coveredDays} ${coveredDays === '1' ? 'day' : 'days'} provided).`,
+    staleDataWarning: (lastDate: string) =>
+      `Historical data may be outdated: the latest reading is from ${lastDate} (more than 12 months ago). Calculations are supposed to use the latest year of utility data; confirm acceptance with the AHJ.`,
+    xmlDuplicateResolved: (count: string) =>
+      `Resolved ${count} ${count === '1' ? 'duplicate timestamp' : 'duplicate timestamps'} with conflicting values by keeping the highest reading.`,
+    xmlMultipleStreams: (count: string) =>
+      `Multiple eligible electricity streams (${count}) were found in this Green Button XML; the most complete stream was selected automatically.`
   }
 };
 
@@ -592,6 +602,8 @@ export const fr: Copy = {
       'Le fichier XML Green Button téléversé contient plusieurs définitions ReadingType ou des multiplicateurs contradictoires sans liens de série valides et ne peut pas être combiné de façon sécuritaire.',
     xmlMicroKwhAdjusted:
       'Ajustement de compatibilité du service public appliqué : ce fichier XML Green Button déclarait powerOfTenMultiplier=-6 (micro-Wh), mais ses valeurs étaient encodées en micro-kWh (1 000 fois plus grandes). Vérifiez la pointe calculée avec votre facture.',
+    xmlMixedDurations:
+      'Des durées d’intervalle mixtes ont été détectées dans la série Green Button sélectionnée; vérifiez attentivement la cadence et les relevés.',
     pdfSectionRequired: 'Au moins une section est requise pour générer le PDF.',
     unableGeneratePdf: 'Impossible de générer le rapport PDF.',
     verdictOk: 'La demande semble respecter la capacité permise du disjoncteur principal.',
@@ -606,7 +618,15 @@ export const fr: Copy = {
     timestepOverHour: (minutes: string) => `Le pas de temps des données dépasse 1 heure : ${minutes} minutes.`,
     timestepOver60: (minutes: string) => `Le pas de temps des données dépasse 60 minutes : ${minutes} minutes.`,
     unexpectedCadence: (expected: string, detected: string) =>
-      `Données aux ${expected} minutes attendues; cadence de ${detected} minutes détectée.`
+      `Données aux ${expected} minutes attendues; cadence de ${detected} minutes détectée.`,
+    insufficientCoverageDays: (missingDays: string, coveredDays: string) =>
+      `Données insuffisantes pour l’analyse. Au moins une année complète de données est requise (il manque environ ${missingDays} ${missingDays === '1' ? 'jour' : 'jours'}; ${coveredDays} ${coveredDays === '1' ? 'jour' : 'jours'} fournis).`,
+    staleDataWarning: (lastDate: string) =>
+      `Les données historiques peuvent être périmées : le dernier relevé date du ${lastDate} (il y a plus de 12 mois). Les calculs doivent utiliser la dernière année de données du service public; confirmez l’acceptation auprès de l’AC.`,
+    xmlDuplicateResolved: (count: string) =>
+      `${count} ${count === '1' ? 'horodatage en double' : 'horodatages en double'} avec valeurs contradictoires résolus en conservant la valeur la plus élevée.`,
+    xmlMultipleStreams: (count: string) =>
+      `Plusieurs séries d’électricité admissibles (${count}) ont été trouvées dans ce fichier XML Green Button; la série la plus complète a été sélectionnée automatiquement.`
   }
 };
 
@@ -682,6 +702,22 @@ const patternMessages: Array<{ pattern: RegExp; render: (copy: Copy, groups: str
   {
     pattern: /^We expected (.+)-minute data; detected (.+)-minute cadence\.$/,
     render: (copy, [expected, detected]) => copy.messages.unexpectedCadence(expected, detected)
+  },
+  {
+    pattern: /^Not enough data for analysis\. At least one year of data is required \(about (\d+) days? missing; (\d+) days? provided\)\.$/,
+    render: (copy, [missingDays, coveredDays]) => copy.messages.insufficientCoverageDays(missingDays, coveredDays)
+  },
+  {
+    pattern: /^Historical data may be outdated: the latest reading is from (\d{4}-\d{2}-\d{2}) \(more than 12 months ago\)\. Calculations are supposed to use the latest year of utility data; confirm acceptance with the AHJ\.$/,
+    render: (copy, [lastDate]) => copy.messages.staleDataWarning(lastDate)
+  },
+  {
+    pattern: /^Resolved (\d+) duplicate timestamps? with conflicting values by keeping the highest reading\.$/,
+    render: (copy, [count]) => copy.messages.xmlDuplicateResolved(count)
+  },
+  {
+    pattern: /^Multiple eligible electricity streams \((\d+)\) were found in this Green Button XML; the most complete stream was selected automatically\.$/,
+    render: (copy, [count]) => copy.messages.xmlMultipleStreams(count)
   }
 ];
 
