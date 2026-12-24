@@ -1434,4 +1434,251 @@ describe('Green Button end-to-end XML interoperability suite', () => {
     assert.ok(Math.abs(oldRes.mapped.maxAmps - 20) < 1e-6);
     assert.ok(oldRes.mapped.warnings?.some((w) => w.includes('Historical data may be outdated: the latest reading is from 2022-01-01')));
   });
+
+  it('Scenario 29 (Issue #51): rejects sparse, >14-day gapped, and mixed-cadence XMLs while ranking complete streams ahead of sparse ones', () => {
+    // 1. Sparse 51-row XML spanning 365 days (0.58% complete) -> rejected immediately
+    const sparse51 = makeSeries(start2024, 50, 3600, () => 1_200);
+    sparse51.push({ start: start2024 + 365 * 24 * 3600, duration: 3600, value: 1_500 });
+    const sparseXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-SPARSE',
+          readingTypeId: 'RT-SPARSE',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: sparse51
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(sparseXml), /Interval data is too incomplete for analysis/);
+
+    // 2. 30-day contiguous winter outage XML -> rejected immediately
+    const gapped30d = makeSeries(start2024, HOURS_PER_YEAR + 1, 3600, () => 1_200).filter(
+      (_, idx) => idx < 240 || idx >= 960
+    );
+    const gappedXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-GAP30',
+          readingTypeId: 'RT-GAP30',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: gapped30d
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(gappedXml), /contiguous missing gap of 30\.0 days/);
+
+    // 3. Mixed cadence XML (50 hourly rows + 35,000 15-min rows) -> rejected immediately
+    const mixedReadings = [
+      ...makeSeries(start2024, 50, 3600, () => 2_400),
+      ...makeSeries(start2024 + 50 * 3600, 35_000, 900, () => 600)
+    ];
+    const mixedXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-MIXED',
+          readingTypeId: 'RT-MIXED',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          readings: mixedReadings
+        }
+      ]
+    });
+    assert.throws(() => parseGreenButtonXml(mixedXml), /Mixed interval cadences detected across the series/);
+
+    // 4. Multi-stream XML with sparse 15-min stream alongside complete 60-min stream -> picks complete 60-min stream
+    const sparse15 = makeSeries(start2024, 50, 900, () => 300);
+    sparse15.push({ start: start2024 + 365 * 24 * 3600, duration: 900, value: 400 });
+    const complete60 = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 50 ? 4_800 : 1_200));
+    const multiStreamXml = buildGreenButtonXml({
+      streams: [
+        {
+          usagePointId: 'UP-BROKEN',
+          meterReadingId: 'MR-15-SPARSE',
+          readingTypeId: 'RT-15-SPARSE',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: 0,
+          readings: sparse15
+        },
+        {
+          usagePointId: 'UP-GOOD',
+          meterReadingId: 'MR-60-GOOD',
+          readingTypeId: 'RT-60-GOOD',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: complete60
+        }
+      ]
+    });
+    const chosen = endToEndXml(multiStreamXml);
+    assert.strictEqual(chosen.mapped.cadenceMinutes, 60);
+    assert.ok(Math.abs(chosen.mapped.maxAmps - 20) < 1e-6);
+
+    // 5. 95% complete XML passes with exactly ONE deduplicated completeness warning in MappingResult.warnings
+    const rows95 = makeSeries(start2024, HOURS_PER_YEAR + 1, 3600, (i) => (i === 50 ? 4_800 : 1_200)).filter(
+      (_, i) => i === 0 || i === HOURS_PER_YEAR || i % 20 !== 10
+    );
+    const xml95 = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-95',
+          readingTypeId: 'RT-95',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          readings: rows95
+        }
+      ]
+    });
+    const res95 = endToEndXml(xml95);
+    const completenessWarnings = (res95.mapped.warnings ?? []).filter((w) =>
+      w.includes('Interval data completeness is')
+    );
+    assert.strictEqual(completenessWarnings.length, 1);
+  });
+
+  it('Scenario 30 (Issue #52): detects solar PV reverse exports, negative net flows, and high zero-import ratio without false positives or altering peak Amps', () => {
+    // 1. Standard consumption-only XML (+ positive-only flow=4 + zero-only flow=19) -> all bidirectionalFlags false
+    const cleanFwd = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 100 ? 4_800_000 : 1_200_000));
+    const cleanNet = makeSeries(start2024, HOURS_PER_YEAR, 3600, (i) => (i === 100 ? 4_800_000 : 1_200_000));
+    const zeroExp = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => 0);
+    const cleanXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-FWD',
+          readingTypeId: 'RT-FWD',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: cleanFwd
+        },
+        {
+          meterReadingId: 'MR-NET-POS',
+          readingTypeId: 'RT-NET-POS',
+          flowDirection: 4,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: cleanNet
+        },
+        {
+          meterReadingId: 'MR-EXP-ZERO',
+          readingTypeId: 'RT-EXP-ZERO',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          readings: zeroExp
+        }
+      ]
+    });
+    const cleanRes = endToEndXml(cleanXml);
+    assert.ok(Math.abs(cleanRes.mapped.maxAmps - 20) < 1e-6);
+    assert.deepStrictEqual(cleanRes.mapped.bidirectionalFlags, {
+      hasReverseExportStream: false,
+      hasNegativeNetValues: false,
+      isNetLabelledColumn: false,
+      highZeroImportRatio: false
+    });
+
+    // 2. Solar PV XML: flow=1 (peak 35.75 A, 20% zero-import hours) + flow=19 (peak 5.12 kW / 21.33 A) + negative flow=4
+    const solarFwd = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) =>
+      i === 500 ? 2_145_000 : i % 5 === 0 ? 0 : 300_000
+    );
+    const solarExp = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) =>
+      i === 600 ? 1_280_000 : i % 5 === 0 ? 400_000 : 0
+    );
+    const solarNet = makeSeries(start2024, QUARTERS_PER_YEAR, 900, (i) =>
+      i === 500 ? 2_145_000 : i === 600 ? -1_280_000 : i % 5 === 0 ? -400_000 : 300_000
+    );
+    const solarXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-SOLAR-FWD',
+          readingTypeId: 'RT-SOLAR-FWD',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -3,
+          readings: solarFwd
+        },
+        {
+          meterReadingId: 'MR-SOLAR-EXP',
+          readingTypeId: 'RT-SOLAR-EXP',
+          flowDirection: 19,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -3,
+          readings: solarExp
+        },
+        {
+          meterReadingId: 'MR-SOLAR-NET',
+          readingTypeId: 'RT-SOLAR-NET',
+          flowDirection: 4,
+          accumulationBehaviour: 4,
+          intervalLength: 900,
+          powerOfTenMultiplier: -3,
+          readings: solarNet
+        }
+      ]
+    });
+    const solarRes = endToEndXml(solarXml);
+    // Import peak Amps MUST remain strictly unchanged (2.145 kWh / 0.25 h = 8.58 kW -> 35.75 A)
+    assert.ok(Math.abs(solarRes.mapped.maxAmps - 35.75) < 1e-6);
+    assert.strictEqual(solarRes.mapped.bidirectionalFlags?.hasReverseExportStream, true);
+    assert.strictEqual(solarRes.mapped.bidirectionalFlags?.hasNegativeNetValues, true);
+    assert.strictEqual(solarRes.mapped.bidirectionalFlags?.isNetLabelledColumn, false);
+    assert.strictEqual(solarRes.mapped.bidirectionalFlags?.highZeroImportRatio, true);
+    assert.strictEqual(solarRes.mapped.bidirectionalFlags?.peakReverseExportKw, 5.12);
+    assert.strictEqual(solarRes.mapped.bidirectionalFlags?.peakReverseExportAmps, 21.33);
+    assert.ok((solarRes.mapped.bidirectionalFlags?.reverseExportIntervalCount ?? 0) > 1000);
+    assert.ok((solarRes.mapped.bidirectionalFlags?.negativeIntervalCount ?? 0) > 1000);
+
+    // 3. Negative non-Wh reactive stream (uom=73 VArh) alongside clean Wh stream must NOT trigger DER false positive
+    const negVarh = makeSeries(start2024, HOURS_PER_YEAR, 3600, () => -500);
+    const varhXml = buildGreenButtonXml({
+      streams: [
+        {
+          meterReadingId: 'MR-WH',
+          readingTypeId: 'RT-WH',
+          flowDirection: 1,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: -3,
+          uom: 72,
+          readings: cleanFwd
+        },
+        {
+          meterReadingId: 'MR-VARH',
+          readingTypeId: 'RT-VARH',
+          flowDirection: 4,
+          accumulationBehaviour: 4,
+          intervalLength: 3600,
+          powerOfTenMultiplier: 0,
+          uom: 73,
+          readings: negVarh
+        }
+      ]
+    });
+    const varhRes = endToEndXml(varhXml);
+    assert.deepStrictEqual(varhRes.mapped.bidirectionalFlags, {
+      hasReverseExportStream: false,
+      hasNegativeNetValues: false,
+      isNetLabelledColumn: false,
+      highZeroImportRatio: false
+    });
+  });
 });

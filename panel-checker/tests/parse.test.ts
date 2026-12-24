@@ -7,6 +7,8 @@ import {
   excelSerialDateToDate,
   guessTimestampColumn,
   guessValueColumn,
+  hasActiveReverseFlow,
+  hasBidirectionalIndicator,
   inferCadenceMinutes,
   mapRecords,
   parseCsv,
@@ -464,5 +466,220 @@ describe('Excel & CSV hardening (Issue #50)', () => {
     assert.strictEqual(mapped.discardedRowCount, 1);
     assert.strictEqual(mapped.coverageStart.toISOString(), '2025-01-01T00:00:00.000Z');
     assert.ok(Math.abs(mapped.maxAmps - 20) < 1e-6);
+  });
+});
+
+describe('Interval completeness and full-series cadence validation (Issue #51)', () => {
+  it('rejects sparse datasets spanning 365 days with < 90% completeness (50 rows + 1 row a year later)', () => {
+    const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '1.2'
+    }));
+    rows.push({ timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, 0)).toISOString(), kwh: '1.5' });
+
+    assert.throws(
+      () =>
+        mapRecords(
+          { columns: ['timestamp', 'kwh'], rows },
+          { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+        ),
+      /Interval data is too incomplete for analysis \(0\.6% complete: 51 of 8,761 expected intervals; at least 90% is required\)/
+    );
+  });
+
+  it('rejects datasets with a contiguous 30-day winter missing gap (> 14 days)', () => {
+    const start = Date.UTC(2024, 0, 1, 0, 0, 0);
+    // 365 days hourly, dropping hours 240..959 (30 full days = 720 hours) -> 91.8% complete overall, but 30-day contiguous gap
+    const rows = Array.from({ length: HOURS_PER_YEAR + 1 }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '1.5'
+    })).filter((_, i) => i < 240 || i >= 960);
+
+    assert.throws(
+      () =>
+        mapRecords(
+          { columns: ['timestamp', 'kwh'], rows },
+          { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+        ),
+      /Interval data has a contiguous missing gap of 30\.0 days \(maximum allowed is 14 days\)/
+    );
+  });
+
+  it('rejects mixed-cadence datasets across the full series (50 hourly rows + 35,000 15-min rows, and reverse)', () => {
+    const start = Date.UTC(2024, 0, 1, 0, 0, 0);
+    const hourly50 = Array.from({ length: 50 }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '2.4'
+    }));
+    const start15 = start + 50 * 3_600_000;
+    const quarter35k = Array.from({ length: 35_000 }, (_, i) => ({
+      timestamp: new Date(start15 + i * 900_000).toISOString(),
+      kwh: '0.6'
+    }));
+
+    assert.throws(
+      () =>
+        mapRecords(
+          { columns: ['timestamp', 'kwh'], rows: [...hourly50, ...quarter35k] },
+          { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+        ),
+      /Mixed interval cadences detected across the series \(both 15-minute and 60-minute intervals\)/
+    );
+
+    // Reverse: full year of hourly rows with 50 15-minute rows injected mid-year
+    const hourlyYear = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '1.2'
+    }));
+    const mid15 = Array.from({ length: 50 }, (_, i) => ({
+      timestamp: new Date(start + 4000 * 3_600_000 + (i + 1) * 900_000).toISOString(),
+      kwh: '0.4'
+    }));
+    assert.throws(
+      () =>
+        mapRecords(
+          { columns: ['timestamp', 'kwh'], rows: [...hourlyYear, ...mid15] },
+          { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+        ),
+      /Mixed interval cadences detected across the series \(both 15-minute and 60-minute intervals\)/
+    );
+  });
+
+  it('warns (non-blocking) for 90%–98% completeness and >24h contiguous gaps, and passes realistic 99.5% files cleanly', () => {
+    const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+
+    // 1. 95% complete (scattered single-hour drops) -> passes with completeness warning and no gap warning
+    const rows95 = Array.from({ length: HOURS_PER_YEAR + 1 }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: i === 100 ? '4.8' : '1.2'
+    })).filter((_, i) => i === 0 || i === HOURS_PER_YEAR || i % 20 !== 10);
+
+    const res95 = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows: rows95 },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+    assert.ok(res95.completeness && res95.completeness.completenessPercent >= 94.9 && res95.completeness.completenessPercent < 96);
+    assert.ok(res95.warnings?.some((w) => w.includes('Interval data completeness is 95.0%')));
+    assert.ok(!res95.warnings?.some((w) => w.includes('contiguous missing gap')));
+    const stats95 = computeDemandStats(res95.data);
+    assert.ok(stats95 && stats95.expectedIntervals === HOURS_PER_YEAR + 1);
+    assert.strictEqual(stats95.missingIntervals, res95.completeness?.missingIntervals);
+
+    // 2. 72-hour contiguous outage (>24h, <=14d) at 99.2% overall completeness -> passes with gap warning
+    const rowsGap72 = Array.from({ length: HOURS_PER_YEAR + 1 }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '1.2'
+    })).filter((_, i) => i < 1000 || i >= 1072);
+
+    const resGap72 = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows: rowsGap72 },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+    assert.ok(resGap72.warnings?.some((w) => w.includes('contiguous missing gap of 72 hours')));
+    assert.ok(!resGap72.warnings?.some((w) => w.includes('Interval data completeness is')));
+
+    // 3. Realistic 99.5% complete file with 2 missing DST hours -> passes with zero completeness/gap warnings
+    const rows995 = Array.from({ length: HOURS_PER_YEAR + 1 }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: '1.2'
+    })).filter((_, i) => i !== 1600 && i !== 1601 && (i % 250 !== 125));
+
+    const res995 = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows: rows995 },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+    assert.ok(res995.completeness && res995.completeness.completenessPercent >= 99.4);
+    assert.ok(!res995.warnings?.some((w) => w.includes('completeness') || w.includes('missing gap')));
+  });
+
+  it('distinguishes off-grid timestamp alignment errors from large missing gaps in NS Power SMOC data', () => {
+    const base = buildSmocPreview(['Interval Period End Timestamp Local', 'Max A(a)', 'Max A(c)'], 60, 365, 12, 10);
+
+    // Off-grid timestamp drift (+7 minutes on row 200) -> accurate off-grid error message
+    const offGridRows = base.rows.map((row, index) =>
+      index === 200
+        ? { ...row, 'Interval Period End Timestamp Local': '2024-01-09 08:07:00 a.m.' }
+        : row
+    );
+    assert.throws(
+      () => parseNsPowerSmocRows(base.columns, offGridRows),
+      /Detected off-grid timestamps that do not align with the expected cadence in the NS Power SMOC data/
+    );
+
+    // Contiguous 20-day missing gap on aligned timestamps -> rejected with contiguous missing gap error
+    const gappedRows = base.rows.filter((_, index) => index < 500 || index >= 500 + 20 * 24);
+    assert.throws(
+      () => parseNsPowerSmocRows(base.columns, gappedRows),
+      /Interval data has a contiguous missing gap of 20\.0 days \(maximum allowed is 14 days\)/
+    );
+  });
+});
+
+describe('bidirectional / solar PV / battery detection (Issue #52)', () => {
+  it('keeps bidirectionalFlags all false for standard consumption-only CSVs (including >15% zero-only vacancies)', () => {
+    const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+    // 20% zero hours (e.g. seasonal cottage) with no negative values and non-net header -> no DER false positive
+    const rows = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+      Timestamp: new Date(start + i * 3_600_000).toISOString(),
+      'Network Usage (kWh)': i === 100 ? '9.6' : i % 5 === 0 ? '0' : '1.2'
+    }));
+    const result = mapRecords(
+      { columns: ['Timestamp', 'Network Usage (kWh)'], rows },
+      { timeColumn: 'Timestamp', valueColumn: 'Network Usage (kWh)', unit: 'kWh', voltage: 240 }
+    );
+    assert.ok(Math.abs(result.maxAmps - 40) < 1e-6);
+    assert.strictEqual(hasBidirectionalIndicator(result.bidirectionalFlags), false);
+    assert.deepStrictEqual(result.bidirectionalFlags, {
+      hasReverseExportStream: false,
+      hasNegativeNetValues: false,
+      isNetLabelledColumn: false,
+      highZeroImportRatio: false
+    });
+  });
+
+  it('detects negative net values in CSV and records peak reverse export Amps without changing import peak', () => {
+    const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+    const rows = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+      timestamp: new Date(start + i * 3_600_000).toISOString(),
+      kwh: i === 50 ? '9.6' : i === 200 ? '-4.8' : i % 4 === 0 ? '0' : i % 10 === 1 ? '-1.2' : '1.2'
+    }));
+    const result = mapRecords(
+      { columns: ['timestamp', 'kwh'], rows },
+      { timeColumn: 'timestamp', valueColumn: 'kwh', unit: 'kWh', voltage: 240 }
+    );
+    // Peak import remains 9.6 kWh/h = 40.0 A; peak reverse export is |-4.8| kWh/h = 20.0 A / 4.8 kW
+    assert.ok(Math.abs(result.maxAmps - 40) < 1e-6);
+    assert.strictEqual(hasBidirectionalIndicator(result.bidirectionalFlags), true);
+    assert.strictEqual(hasActiveReverseFlow(result.bidirectionalFlags), true);
+    assert.strictEqual(result.bidirectionalFlags?.hasReverseExportStream, false);
+    assert.strictEqual(result.bidirectionalFlags?.hasNegativeNetValues, true);
+    assert.strictEqual(result.bidirectionalFlags?.isNetLabelledColumn, false);
+    assert.strictEqual(result.bidirectionalFlags?.highZeroImportRatio, true);
+    assert.strictEqual(result.bidirectionalFlags?.peakReverseExportAmps, 20);
+    assert.strictEqual(result.bidirectionalFlags?.peakReverseExportKw, 4.8);
+    assert.ok((result.bidirectionalFlags?.negativeIntervalCount ?? 0) > 500);
+  });
+
+  it('detects English and French net-labelled column headers without requiring negative values', () => {
+    const start = Date.UTC(2025, 0, 1, 0, 0, 0);
+    for (const header of ['Net Consumption (kWh)', 'Consommation nette (kWh)']) {
+      const rows = Array.from({ length: HOURS_PER_YEAR }, (_, i) => ({
+        timestamp: new Date(start + i * 3_600_000).toISOString(),
+        [header]: i === 10 ? '7.2' : '0.9'
+      }));
+      const result = mapRecords(
+        { columns: ['timestamp', header], rows },
+        { timeColumn: 'timestamp', valueColumn: header, unit: 'kWh', voltage: 240 }
+      );
+      assert.ok(Math.abs(result.maxAmps - 30) < 1e-6);
+      assert.strictEqual(hasBidirectionalIndicator(result.bidirectionalFlags), true);
+      assert.strictEqual(hasActiveReverseFlow(result.bidirectionalFlags), false);
+      assert.strictEqual(result.bidirectionalFlags?.isNetLabelledColumn, true);
+      assert.strictEqual(result.bidirectionalFlags?.netColumnName, header);
+      assert.strictEqual(result.bidirectionalFlags?.hasNegativeNetValues, false);
+      assert.strictEqual(result.bidirectionalFlags?.hasReverseExportStream, false);
+      assert.strictEqual(result.bidirectionalFlags?.highZeroImportRatio, false);
+    }
   });
 });

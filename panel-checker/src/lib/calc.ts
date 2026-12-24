@@ -43,6 +43,7 @@ export interface PanelCalculationSummary {
   effectiveAdjustmentPercent: number;
   adjustedExistingAmps: number;
   evaluatedExistingAmps: number;
+  demandFloorApplied: boolean;
   proposedLoadsAmps: number;
   totalAugmentedAmps: number;
   totalAugmentedKw: number;
@@ -61,6 +62,7 @@ export function computePanelSummary(inputs: PanelInputs, demandAmps: number): Pa
   const effectiveAdjustmentPercent = inputs.existingAdjustmentEnabled ? inputs.existingAdjustmentPercent : 100;
   const adjustedExistingAmps = rawExistingAmps * (effectiveAdjustmentPercent / 100);
   const evaluatedExistingAmps = Math.max(adjustedExistingAmps, demandAmps);
+  const demandFloorApplied = evaluatedExistingAmps - adjustedExistingAmps > 1e-9;
   const proposedLoadsAmps = diversifiedLoad(inputs.newLoads);
   // Clamp total augmented service demand at 0 A so removed-load credits cannot produce negative service demand.
   const totalAugmentedAmps = Math.max(0, evaluatedExistingAmps + proposedLoadsAmps);
@@ -110,6 +112,7 @@ export function computePanelSummary(inputs: PanelInputs, demandAmps: number): Pa
     effectiveAdjustmentPercent,
     adjustedExistingAmps,
     evaluatedExistingAmps,
+    demandFloorApplied,
     proposedLoadsAmps,
     totalAugmentedAmps,
     totalAugmentedKw: (totalAugmentedAmps * inputs.voltage) / 1000,
@@ -136,7 +139,7 @@ export function provenDemandAmps(records: IntervalDatum[]): number {
       peak = records[i].amps;
     }
   }
-  return Number(peak.toFixed(1));
+  return peak;
 }
 
 export function defaultPanelInputs(): PanelInputs {

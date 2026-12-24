@@ -5,6 +5,8 @@ import {
   type LoadTableRow,
   type ReportLanguage
 } from './reportModel';
+import { hasBidirectionalIndicator } from './parse';
+import { formatAmps } from './units';
 
 const PAGE_WIDTH = 612; // US Letter 8.5 in @ 72 dpi
 const PAGE_HEIGHT = 792; // US Letter 11 in @ 72 dpi
@@ -823,7 +825,7 @@ function drawLoadRow(page: PageCanvas, row: LoadTableRow, topY: number, shaded: 
     color: COLOR_TEXT,
     align: 'right'
   });
-  page.text(row.effectiveAmps.toFixed(1), MARGIN_X + 368, baseline, {
+  page.text(formatAmps(row.effectiveAmps), MARGIN_X + 368, baseline, {
     size: 7.6,
     font,
     color: COLOR_TEXT,
@@ -847,7 +849,7 @@ function drawTotalRow(page: PageCanvas, model: EngineeringReportModel, labels: P
     color: COLOR_NAVY,
     align: 'right'
   });
-  page.text(model.summary.totalAugmentedAmps.toFixed(1), MARGIN_X + 368, baseline, {
+  page.text(formatAmps(model.summary.totalAugmentedAmps), MARGIN_X + 368, baseline, {
     size: 7.9,
     font: 'F2',
     color: COLOR_NAVY,
@@ -855,8 +857,8 @@ function drawTotalRow(page: PageCanvas, model: EngineeringReportModel, labels: P
   });
   const capNote =
     model.lang === 'fr'
-      ? `c. ${model.summary.effectiveCapacityAmps.toFixed(1)} A évalués`
-      : `vs. ${model.summary.effectiveCapacityAmps.toFixed(1)} A evaluated`;
+      ? `c. ${formatAmps(model.summary.effectiveCapacityAmps)} A évalués`
+      : `vs. ${formatAmps(model.summary.effectiveCapacityAmps)} A evaluated`;
   page.text(capNote, MARGIN_X + 376, baseline, { size: 7.2, font: 'F2', color: COLOR_NAVY, maxWidth: 160 });
   return topY + rowH;
 }
@@ -1168,8 +1170,8 @@ function drawDemandVectorChart(
     if (ev.isManualUnverified && ev.maxIntervalKwh !== null && ev.cadenceMinutes !== null) {
       const detail =
         model.lang === 'fr'
-          ? `Valeur saisie : ${ev.maxIntervalKwh.toFixed(2)} kWh / ${ev.cadenceMinutes} min à ${ev.nominalVoltage} V -> ${ev.maxAmps.toFixed(1)} A (${ev.maxAverageKw.toFixed(2)} kW)`
-          : `Entered value: ${ev.maxIntervalKwh.toFixed(2)} kWh / ${ev.cadenceMinutes} min @ ${ev.nominalVoltage} V -> ${ev.maxAmps.toFixed(1)} A (${ev.maxAverageKw.toFixed(2)} kW)`;
+          ? `Valeur saisie : ${ev.maxIntervalKwh.toFixed(2)} kWh / ${ev.cadenceMinutes} min à ${ev.nominalVoltage} V -> ${formatAmps(ev.maxAmps)} A (${ev.maxAverageKw.toFixed(2)} kW)`
+          : `Entered value: ${ev.maxIntervalKwh.toFixed(2)} kWh / ${ev.cadenceMinutes} min @ ${ev.nominalVoltage} V -> ${formatAmps(ev.maxAmps)} A (${ev.maxAverageKw.toFixed(2)} kW)`;
       page.text(detail, centerX, topY + height / 2 + 54, {
         size: 8.2,
         font: 'F2',
@@ -1196,7 +1198,7 @@ function drawDemandVectorChart(
     lineWidth: 0.9,
     dash: '3 2'
   });
-  const adjLabel = `${labels.legendAdjusted} (${model.summary.evaluatedExistingAmps.toFixed(1)} A)`;
+  const adjLabel = `${labels.legendAdjusted} (${formatAmps(model.summary.evaluatedExistingAmps)} A)`;
   page.text(adjLabel, lx + 18, legendY, { size: 7.2, font: 'F1', color: COLOR_MUTED });
   lx += 18 + measureText(adjLabel, 7.2, 'F1') + 14;
 
@@ -1209,7 +1211,7 @@ function drawDemandVectorChart(
       lineWidth: 1.0,
       dash: '5 2'
     });
-    const capLabel = `${labels.legendCapacity} (${model.summary.effectiveCapacityAmps.toFixed(0)} A)`;
+    const capLabel = `${labels.legendCapacity} (${formatAmps(model.summary.effectiveCapacityAmps)} A)`;
     page.text(capLabel, lx + 18, legendY, { size: 7.2, font: 'F2', color: COLOR_NAVY });
   }
 
@@ -1291,7 +1293,7 @@ function drawDemandVectorChart(
     const py = toY(ev.peakPoint.amps);
     page.circle(px, py, 3.6, { fill: COLOR_GOLD, stroke: COLOR_NAVY, lineWidth: 1.2 });
 
-    const peakLine1 = `${labels.legendPeak}: ${ev.maxAmps.toFixed(2)} A (${ev.maxAverageKw.toFixed(2)} kW)`;
+    const peakLine1 = `${labels.legendPeak}: ${formatAmps(ev.maxAmps, 2)} A (${ev.maxAverageKw.toFixed(2)} kW)`;
     const peakLine2 = ev.peakTimestampFormatted;
     const calloutW = Math.max(measureText(peakLine1, 7.2, 'F2'), measureText(peakLine2, 6.8, 'F1')) + 14;
     const calloutH = 24;
@@ -1643,13 +1645,13 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
   drawKv(0, 4, labels.breakerLoading, `${s.effectiveBreakerPercent}% (${tag})`, !model.usingDefaultAssumptions);
 
   drawKv(1, 0, labels.dataMode, modeLabel);
-  drawKv(1, 1, labels.observedPeak, `${ev.maxAmps.toFixed(1)} A (${ev.maxAverageKw.toFixed(2)} kW)`);
+  drawKv(1, 1, labels.observedPeak, `${formatAmps(ev.maxAmps)} A (${ev.maxAverageKw.toFixed(2)} kW)`);
   drawKv(1, 2, labels.adjustmentFactor, `${s.effectiveAdjustmentPercent}% (${tag})`, !model.usingDefaultAssumptions);
   drawKv(
     1,
     3,
     labels.adjustedExisting,
-    `${s.evaluatedExistingAmps.toFixed(1)} A (${((s.evaluatedExistingAmps * model.inputs.voltage) / 1000).toFixed(2)} kW)`,
+    `${formatAmps(s.evaluatedExistingAmps)} A (${((s.evaluatedExistingAmps * model.inputs.voltage) / 1000).toFixed(2)} kW)`,
     true
   );
   drawKv(
@@ -1659,13 +1661,13 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
     ev.cadenceMinutes ? `${ev.cadenceMinutes} ${labels.minuteUnit}` : labels.notApplicable
   );
 
-  drawKv(2, 0, labels.evaluatedCapacity, `${s.effectiveCapacityAmps.toFixed(1)} A (${s.effectiveCapacityKw.toFixed(2)} kW)`, true);
-  drawKv(2, 1, labels.totalAugmented, `${s.totalAugmentedAmps.toFixed(1)} A (${s.totalAugmentedKw.toFixed(2)} kW)`, true);
+  drawKv(2, 0, labels.evaluatedCapacity, `${formatAmps(s.effectiveCapacityAmps)} A (${s.effectiveCapacityKw.toFixed(2)} kW)`, true);
+  drawKv(2, 1, labels.totalAugmented, `${formatAmps(s.totalAugmentedAmps)} A (${s.totalAugmentedKw.toFixed(2)} kW)`, true);
   drawKv(
     2,
     2,
     labels.availableMargin,
-    `${s.availableMarginAmps >= 0 ? '+' : ''}${s.availableMarginAmps.toFixed(1)} A`,
+    `${s.availableMarginAmps >= 0 ? '+' : ''}${formatAmps(s.availableMarginAmps)} A`,
     true
   );
   drawKv(2, 3, labels.utilization, `${s.utilizationPercent.toFixed(1)}%`);
@@ -1791,7 +1793,9 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
         : labels.notApplicable,
       labels.coverage,
       ev.hasIntervalData && ev.completenessPercent !== null
-        ? `${ev.intervalCount.toLocaleString(model.lang === 'fr' ? 'fr-CA' : 'en-CA')} ${labels.intervalsUnit} (${ev.completenessPercent.toFixed(2)}%)`
+        ? ev.expectedIntervalCount !== null
+          ? `${ev.intervalCount.toLocaleString(model.lang === 'fr' ? 'fr-CA' : 'en-CA').replace(/[\u00a0\u202f]/g, ' ')} / ${ev.expectedIntervalCount.toLocaleString(model.lang === 'fr' ? 'fr-CA' : 'en-CA').replace(/[\u00a0\u202f]/g, ' ')} ${labels.intervalsUnit} (${model.lang === 'fr' ? `${ev.completenessPercent.toFixed(1).replace('.', ',')} %` : `${ev.completenessPercent.toFixed(1)}%`})`
+          : `${ev.intervalCount.toLocaleString(model.lang === 'fr' ? 'fr-CA' : 'en-CA').replace(/[\u00a0\u202f]/g, ' ')} ${labels.intervalsUnit} (${model.lang === 'fr' ? `${ev.completenessPercent.toFixed(1).replace('.', ',')} %` : `${ev.completenessPercent.toFixed(1)}%`})`
         : ev.isManualUnverified
           ? labels.modeManual
           : labels.notApplicable
@@ -1805,16 +1809,18 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
     [
       labels.maxObserved,
       ev.maxIntervalKwh !== null
-        ? `${ev.maxAmps.toFixed(2)} A · ${ev.maxAverageKw.toFixed(2)} kW · ${ev.maxIntervalKwh.toFixed(3)} kWh`
-        : `${ev.maxAmps.toFixed(2)} A · ${ev.maxAverageKw.toFixed(2)} kW`,
+        ? `${formatAmps(ev.maxAmps, 2)} A · ${ev.maxAverageKw.toFixed(2)} kW · ${ev.maxIntervalKwh.toFixed(3)} kWh`
+        : `${formatAmps(ev.maxAmps, 2)} A · ${ev.maxAverageKw.toFixed(2)} kW`,
       labels.peakEventTime,
       ev.peakTimestampFormatted
     ],
     [
       labels.p95Demand,
-      ev.percentile95Amps !== null ? `${ev.percentile95Amps.toFixed(1)} A` : labels.notApplicable,
+      ev.percentile95Amps !== null ? `${formatAmps(ev.percentile95Amps)} A` : labels.notApplicable,
       labels.carriedToPage1,
-      `${s.evaluatedExistingAmps.toFixed(1)} A (${s.effectiveAdjustmentPercent}%)`
+      s.demandFloorApplied
+        ? `${formatAmps(s.evaluatedExistingAmps)} A (${s.effectiveAdjustmentPercent}%, ${model.lang === 'fr' ? 'plancher au pic' : 'floored at peak'})`
+        : `${formatAmps(s.evaluatedExistingAmps)} A (${s.effectiveAdjustmentPercent}%)`
     ]
   ];
 
@@ -1855,10 +1861,14 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
   // Section 8: Data-Quality Limitations & Notices (dynamically sized to avoid excessive empty box space).
   y2 = p2.sectionHeading(labels.sec8Title, y2, labels.sec8Tag);
   const dqBoxTop = y2;
+  const hasDerAlert = hasBidirectionalIndicator(ev.bidirectionalFlags);
   const wrappedNotes: string[][] = [];
   let measuredDqH = 8;
-  for (const note of ev.dataQualityNotes.slice(0, 5)) {
-    const lines = wrapText(note, CONTENT_WIDTH - 20, 7.2, 'F1', 2);
+  const limitedNotes = ev.dataQualityNotes.slice(0, 5);
+  for (let noteIdx = 0; noteIdx < limitedNotes.length; noteIdx += 1) {
+    const note = limitedNotes[noteIdx];
+    const noteFont: FontKey = hasDerAlert && noteIdx < 2 ? 'F2' : 'F1';
+    const lines = wrapText(note, CONTENT_WIDTH - 21, 7.2, noteFont, 2);
     const blockH = lines.length * 9.2 + 3;
     if (measuredDqH + blockH > 104) break;
     wrappedNotes.push(lines);
@@ -1870,11 +1880,20 @@ export function buildEngineeringPdfBytes(model: EngineeringReportModel): Uint8Ar
     stroke: COLOR_BORDER,
     lineWidth: 0.6
   });
+  if (hasDerAlert) {
+    p2.rect(MARGIN_X, dqBoxTop, 3.5, dqBoxHeight, { fill: COLOR_ALERT });
+  }
   let dqY = dqBoxTop + 11;
-  for (const lines of wrappedNotes) {
-    p2.text('•', MARGIN_X + 6, dqY, { size: 7.2, font: 'F2', color: COLOR_NAVY });
+  for (let noteIdx = 0; noteIdx < wrappedNotes.length; noteIdx += 1) {
+    const lines = wrappedNotes[noteIdx];
+    const highlightNote = hasDerAlert && noteIdx < 2;
+    p2.text('•', MARGIN_X + 7, dqY, { size: 7.2, font: 'F2', color: highlightNote ? COLOR_ALERT : COLOR_NAVY });
     lines.forEach((line, idx) => {
-      p2.text(line, MARGIN_X + 14, dqY + idx * 9.2, { size: 7.2, font: 'F1', color: COLOR_TEXT });
+      p2.text(line, MARGIN_X + 15, dqY + idx * 9.2, {
+        size: 7.2,
+        font: highlightNote ? 'F2' : 'F1',
+        color: highlightNote ? COLOR_ALERT : COLOR_TEXT
+      });
     });
     dqY += lines.length * 9.2 + 3;
   }

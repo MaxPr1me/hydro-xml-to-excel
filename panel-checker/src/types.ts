@@ -35,6 +35,29 @@ export interface ManualPeakEstimate {
   amps: number;
 }
 
+export interface BidirectionalFlags {
+  /** Green Button XML contains a reverse export stream (flowDirection === 19) with any value > 0. */
+  hasReverseExportStream: boolean;
+  /** Peak reverse export current in Amps (informational only — never alters demonstrated import demand). */
+  peakReverseExportAmps?: number;
+  /** Peak reverse export average power in kW (informational only). */
+  peakReverseExportKw?: number;
+  /** Number of reverse export intervals with value > 0 (Green Button flowDirection === 19). */
+  reverseExportIntervalCount?: number;
+  /** Green Button flowDirection === 4 stream or CSV/XLSX/SMOC mapped values contain any reading < 0. */
+  hasNegativeNetValues: boolean;
+  /** Number of intervals with value < 0 (Green Button flowDirection === 4 or mapped CSV/XLSX/SMOC values). */
+  negativeIntervalCount?: number;
+  /** CSV/XLSX mapped value column header matches /\bnet(?:te)?\b/i. */
+  isNetLabelledColumn: boolean;
+  /** Name of the matched net-labelled column when isNetLabelledColumn is true. */
+  netColumnName?: string;
+  /** True when >15% of imported intervals are exactly 0 alongside reverse export, negative net, or net-column indicators. */
+  highZeroImportRatio: boolean;
+  /** Fraction (0..1) of imported intervals equal to 0 when bidirectional/DER indicators are present. */
+  zeroImportRatio?: number;
+}
+
 export interface AnalysisState {
   source: AnalysisSource;
   data: IntervalDatum[];
@@ -44,6 +67,7 @@ export interface AnalysisState {
   sourceFormat?: 'csv' | 'excel' | 'xml';
   parseWarning?: string;
   parseWarnings?: string[];
+  bidirectionalFlags?: BidirectionalFlags;
 }
 
 export interface CsvPreview {
@@ -52,6 +76,7 @@ export interface CsvPreview {
   warning?: string;
   warnings?: string[];
   discardedRowCount?: number;
+  bidirectionalFlags?: BidirectionalFlags;
 }
 
 export interface ColumnMapping {
@@ -90,6 +115,11 @@ export interface LoadEntry {
   id: string;
   name: string;
   amps: number;
+  /**
+   * Metadata flag indicating continuous-duty equipment presets. Service calculations do not apply
+   * an extra 1.25x multiplier to this flag; enter nameplate MCA / rated amps with CEC demand factors
+   * (`demandFactorPercent`) and use main-breaker loading controls (CEC Rule 8-104) instead.
+   */
   continuous: boolean;
   /** Structured residential load category driving code guidance and defaults. */
   loadType?: ProposedLoadType;

@@ -56,7 +56,13 @@ export default function Uploader({ mode, onModeChange, onUploadStart, onUploadEr
     if (lowered.includes('timed out')) return 'EXCEL_TIMEOUT';
     if (lowered.includes('100,000') || lowered.includes('100000')) return 'TOO_MANY_ROWS';
     if (lowered.includes('timestep') || lowered.includes('cadence')) return 'UNSUPPORTED_CADENCE';
-    if (lowered.includes('year of data') || lowered.includes('coverage')) return 'INSUFFICIENT_COVERAGE';
+    if (
+      lowered.includes('year of data') ||
+      lowered.includes('coverage') ||
+      lowered.includes('incomplete') ||
+      lowered.includes('missing gap')
+    )
+      return 'INSUFFICIENT_COVERAGE';
     if (lowered.includes('invalid xml')) return 'INVALID_XML';
     if (lowered.includes('does not contain electricity data')) return 'UNSUPPORTED_COMMODITY';
     if (lowered.includes('watt-hours (wh)')) return 'UNSUPPORTED_UNIT';

@@ -55,7 +55,10 @@ export default function Mapper({ preview, onComplete }: Props) {
       const errorCode =
         lowered.includes('timestep') || lowered.includes('cadence')
           ? 'UNSUPPORTED_CADENCE'
-          : lowered.includes('coverage') || lowered.includes('year')
+          : lowered.includes('coverage') ||
+              lowered.includes('year') ||
+              lowered.includes('incomplete') ||
+              lowered.includes('missing gap')
             ? 'INSUFFICIENT_COVERAGE'
             : 'MAP_FAILURE';
       trackAnalysisError({ stage: 'mapping', errorCode });

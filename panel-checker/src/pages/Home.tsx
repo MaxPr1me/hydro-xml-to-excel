@@ -5,7 +5,7 @@ import JurisdictionSelector from '../components/JurisdictionSelector';
 import { AnalysisState, CsvPreview, JurisdictionId, UploadMode } from '../types';
 import type { MappingResult } from '../lib/parse';
 import { useI18n } from '../content/i18n';
-import { convertToAmps } from '../lib/units';
+import { convertToAmps, formatAmps } from '../lib/units';
 import {
   trackAnalysisRun,
   trackMappingCompleted,
@@ -78,7 +78,8 @@ export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisR
       sourceFileName: uploadMeta?.fileName,
       sourceFormat: uploadMeta?.format,
       parseWarning: parseWarnings?.[0],
-      parseWarnings
+      parseWarnings,
+      bidirectionalFlags: mappingResult.bidirectionalFlags
     });
   };
 
@@ -96,7 +97,8 @@ export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisR
       sourceFileName: meta?.fileName,
       sourceFormat: meta?.format,
       parseWarning: parseWarnings?.[0],
-      parseWarnings
+      parseWarnings,
+      bidirectionalFlags: mappingResult.bidirectionalFlags
     });
   };
 
@@ -119,7 +121,7 @@ export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisR
         kwh: parsed,
         intervalMinutes: manualCadence,
         voltage: manualVoltage,
-        amps: Number(amps.toFixed(2))
+        amps
       }
     });
   };
@@ -175,7 +177,7 @@ export default function Home({ jurisdictionId, onJurisdictionChange, onAnalysisR
           {copy.home.summaryPrefix} {result.data.length.toLocaleString(copy.locale)} {copy.home.summaryCoverageIntro}
           {' '}
           {formatDate(result.coverageStart)} — {formatDate(result.coverageEnd)}.{' '}
-          {copy.home.summaryPeakIntro} {result.maxAmps.toFixed(1)} {copy.home.summaryPeakUnits}
+          {copy.home.summaryPeakIntro} {formatAmps(result.maxAmps)} {copy.home.summaryPeakUnits}
         </div>
       )}
 

@@ -4,7 +4,14 @@ import type { PanelCalculationSummary } from '../lib/calc';
 import { effectiveDemandFactorPercent, effectiveLoadAmps } from '../lib/calc';
 import { getJurisdiction } from '../lib/jurisdictions';
 import { formatUnitLabel, getLoadTypePreset } from '../lib/loadRules';
-import { tryComputeDemandStats } from '../lib/parse';
+import {
+  hasActiveReverseFlow,
+  hasBidirectionalIndicator,
+  tryComputeDemandStats,
+  WARN_COMPLETENESS_PERCENT,
+  WARN_CONTIGUOUS_GAP_HOURS
+} from '../lib/parse';
+import { formatAmps } from '../lib/units';
 import { buildEngineeringReportModel } from '../lib/reportModel';
 import { buildEngineeringPdfBlob } from '../lib/pdfReport';
 import { trackAnalysisError, trackSummaryDownload } from '../analytics';
@@ -36,6 +43,9 @@ export default function ReportCard({
   const stats = useMemo(() => tryComputeDemandStats(data), [data]);
   const manualMode = analysis.source === 'manual' && !!analysis.manualPeak;
   const hasIntervalData = analysis.source === 'file' && analysis.data.length > 0;
+  const derFlags = analysis.bidirectionalFlags;
+  const hasDerWarning = hasIntervalData && hasBidirectionalIndicator(derFlags);
+  const hasActiveDer = hasActiveReverseFlow(derFlags);
 
   // Keep utility/role prefill valid when jurisdiction or language changes.
   useEffect(() => {
@@ -111,18 +121,53 @@ export default function ReportCard({
         <dl className="grid gap-4 sm:grid-cols-2">
           <Stat label={copy.report.coverage} value={`${formatDate(stats.start)} — ${formatDate(stats.end)}`} />
           <Stat label={copy.report.cadence} value={copy.report.cadenceData(stats.cadenceMinutes)} />
-          <Stat label={copy.report.peakAmps} value={`${stats.maxAmps.toFixed(1)} A`} />
+          <Stat label={copy.report.peakAmps} value={`${formatAmps(stats.maxAmps)} A`} />
           <Stat
-            label={copy.report.verdict}
-            value={`${verdictLabel} (${verdict.availableMargin.toFixed(1)} A ${copy.report.margin})`}
+            label={copy.chart.dataQuality}
+            value={copy.chart.completenessValue(
+              stats.actualIntervals.toLocaleString(copy.locale),
+              stats.expectedIntervals.toLocaleString(copy.locale),
+              stats.completenessPercent.toLocaleString(copy.locale, {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1
+              })
+            )}
+            note={
+              stats.completenessPercent < WARN_COMPLETENESS_PERCENT || stats.maxGapHours > WARN_CONTIGUOUS_GAP_HOURS
+                ? copy.chart.completenessDetail(
+                    stats.missingIntervals.toLocaleString(copy.locale),
+                    stats.maxGapHours
+                  )
+                : undefined
+            }
           />
+          <Stat
+            className={
+              hasDerWarning && derFlags?.peakReverseExportAmps && derFlags.peakReverseExportAmps > 0
+                ? ''
+                : 'sm:col-span-2'
+            }
+            label={copy.report.verdict}
+            value={`${verdictLabel} (${formatAmps(verdict.availableMargin)} A ${copy.report.margin})`}
+          />
+          {hasDerWarning && derFlags?.peakReverseExportAmps && derFlags.peakReverseExportAmps > 0 && (
+            <Stat
+              label={copy.report.peakReverseExport}
+              value={
+                derFlags.peakReverseExportKw
+                  ? `${formatAmps(derFlags.peakReverseExportAmps)} A (${derFlags.peakReverseExportKw.toFixed(2)} kW)`
+                  : `${formatAmps(derFlags.peakReverseExportAmps)} A`
+              }
+              note={copy.report.peakReverseExportNote}
+            />
+          )}
         </dl>
       )}
       {!stats && !manualMode && (
         <dl className="grid gap-4 sm:grid-cols-2">
           <Stat
             label={copy.report.verdict}
-            value={`${verdictLabel} (${verdict.availableMargin.toFixed(1)} A ${copy.report.margin})`}
+            value={`${verdictLabel} (${formatAmps(verdict.availableMargin)} A ${copy.report.margin})`}
           />
         </dl>
       )}
@@ -130,10 +175,10 @@ export default function ReportCard({
         <dl className="grid gap-4 sm:grid-cols-2">
           <Stat label={copy.report.manualPeak} value={analysis.manualPeak.kwh.toString()} />
           <Stat label={copy.report.manualCadence} value={copy.report.manualCadenceValue(analysis.manualPeak.intervalMinutes)} />
-          <Stat label={copy.report.manualAmps} value={`${analysis.manualPeak.amps.toFixed(1)} A`} />
+          <Stat label={copy.report.manualAmps} value={`${formatAmps(analysis.manualPeak.amps)} A`} />
           <Stat
             label={copy.report.verdict}
-            value={`${verdictLabel} (${verdict.availableMargin.toFixed(1)} A ${copy.report.margin})`}
+            value={`${verdictLabel} (${formatAmps(verdict.availableMargin)} A ${copy.report.margin})`}
           />
         </dl>
       )}
@@ -174,7 +219,7 @@ export default function ReportCard({
                       {load.notes?.trim() ? <span className="ml-2 text-xs text-slate-500">— {load.notes.trim()}</span> : null}
                     </span>
                     <span className={`font-semibold ${eff < 0 ? 'text-amber-800' : 'text-slate-900'}`}>
-                      {eff.toFixed(1)} A
+                      {formatAmps(eff)} A
                     </span>
                   </li>
                 );
@@ -330,6 +375,12 @@ export default function ReportCard({
         )}
       </div>
 
+      {hasDerWarning && (
+        <div role="note" className="rounded-xl border border-amber-400 bg-amber-50 p-3.5 text-xs font-medium text-amber-950">
+          {hasActiveDer ? copy.report.derDisclaimerActive : copy.report.derDisclaimerNetColumn}
+        </div>
+      )}
+
       <p className={`text-xs ${manualMode ? 'text-amber-700' : 'text-slate-500'}`}>
         {translateError(manualMode ? copy.report.manualDisclaimer : copy.report.toolDisclaimer)}
       </p>
@@ -337,11 +388,22 @@ export default function ReportCard({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({
+  label,
+  value,
+  note,
+  className = ''
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  className?: string;
+}) {
   return (
-    <div className="rounded-xl border border-slate-200 p-4">
+    <div className={`rounded-xl border border-slate-200 p-4 ${className}`.trim()}>
       <dt className="text-xs uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="text-lg font-semibold text-slate-900">{value}</dd>
+      {note && <p className="mt-0.5 text-xs font-medium text-amber-800">{note}</p>}
     </div>
   );
 }

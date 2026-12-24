@@ -1,6 +1,7 @@
 import Plotly from 'plotly.js-dist-min';
 import { tryComputeDemandStats } from './parse';
 import { dataUrlToBytes } from './pdf';
+import { formatAmps } from './units';
 import type { IntervalDatum } from '../types';
 
 type Metric = 'amps' | 'kwh';
@@ -23,6 +24,7 @@ interface SnapshotOptions {
     intervals: string;
     amps?: string;
     formatCadence?: (minutes: number) => string;
+    formatCompleteness?: (actual: string, expected: string, pct: string) => string;
     locale?: string;
     colon?: string;
   };
@@ -94,7 +96,7 @@ export async function renderDemandProfileSnapshot(options: SnapshotOptions): Pro
   const colon = labels.colon ?? ': ';
   const formatCadence = labels.formatCadence ?? ((minutes: number) => `${minutes}-minute data`);
   const summaryLine = stats
-    ? `${labels.oneYearPeak} ${stats.maxAmps.toFixed(0)} A · ${labels.percentile95} ${stats.percentile95.toFixed(0)} A · ${labels.viewing} ${metricLabel}`
+    ? `${labels.oneYearPeak} ${formatAmps(stats.maxAmps)} A · ${labels.percentile95} ${formatAmps(stats.percentile95)} A · ${labels.viewing} ${metricLabel}`
     : `${labels.viewing} ${metricLabel}`;
   context.fillText(summaryLine, padding, padding + 40);
 
@@ -112,7 +114,19 @@ export async function renderDemandProfileSnapshot(options: SnapshotOptions): Pro
     ? `${labels.coverage}${colon}${stats.start.toLocaleDateString(labels.locale)} — ${stats.end.toLocaleDateString(labels.locale)}`
     : `${labels.coverage}${colon}${labels.coverageMissing}`;
   const cadenceLine = stats ? `${labels.cadence}${colon}${formatCadence(stats.cadenceMinutes)}` : `${labels.cadence}${colon}${labels.cadenceMissing}`;
-  const qualityLine = `${labels.dataQuality}${colon}${options.data.length.toLocaleString(labels.locale)} ${labels.intervals}`;
+  const formatCompleteness =
+    labels.formatCompleteness ??
+    ((actual: string, expected: string, pct: string) => `${actual} / ${expected} ${labels.intervals} (${pct}%)`);
+  const qualityLine = stats
+    ? `${labels.dataQuality}${colon}${formatCompleteness(
+        stats.actualIntervals.toLocaleString(labels.locale),
+        stats.expectedIntervals.toLocaleString(labels.locale),
+        stats.completenessPercent.toLocaleString(labels.locale, {
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1
+        })
+      )}`
+    : `${labels.dataQuality}${colon}${options.data.length.toLocaleString(labels.locale)} ${labels.intervals}`;
 
   [coverageLine, cadenceLine, qualityLine].forEach((line, index) => {
     context.fillText(line, padding, metricsTop + 12 + lineHeight * (index + 1));

@@ -400,14 +400,126 @@ describe('fillable AcroForm PDF report integrity and methodology locking', () =>
     assert.ok(smocModel.evidence.dataQualityNotes.some((n) => n.includes('Max A(a)')));
   });
 
-  it('maintains complete EN-CA and FR-CA copy parity for jurisdiction and report strings', () => {
-    for (const section of ['jurisdiction', 'calculator', 'report'] as const) {
+  it('maintains complete EN-CA and FR-CA copy parity for jurisdiction, results, calculator, and report strings', () => {
+    const cognates = new Set(['groupProvinces', 'cadence', 'verdict']);
+    for (const section of ['jurisdiction', 'results', 'calculator', 'report'] as const) {
       const enObj = en[section] as Record<string, unknown>;
       const frObj = fr[section] as Record<string, unknown>;
       for (const key of Object.keys(enObj)) {
         assert.strictEqual(typeof frObj[key], typeof enObj[key], `Missing/mismatched FR key ${section}.${key}`);
+        if (typeof enObj[key] === 'string' && !cognates.has(key)) {
+          assert.notStrictEqual(frObj[key], enObj[key], `Untranslated FR key ${section}.${key}`);
+        }
       }
     }
+  });
+
+  it('surfaces bilingual EN-CA and FR-CA solar PV / bidirectional flow disclaimers in PDF reports without altering demand calculations', () => {
+    const cleanModel = buildEngineeringReportModel({
+      analysis,
+      jurisdictionId: 'ON',
+      inputs: baseInputs('ON'),
+      lang: 'en',
+      generatedDate: new Date('2026-03-10T12:00:00Z')
+    });
+
+    const solarAnalysis: AnalysisState = {
+      ...analysis,
+      bidirectionalFlags: {
+        hasReverseExportStream: true,
+        peakReverseExportAmps: 21.33,
+        peakReverseExportKw: 5.12,
+        reverseExportIntervalCount: 8959,
+        hasNegativeNetValues: true,
+        negativeIntervalCount: 7844,
+        isNetLabelledColumn: false,
+        highZeroImportRatio: true,
+        zeroImportRatio: 0.1774
+      }
+    };
+
+    for (const lang of ['en', 'fr'] as const) {
+      const model = buildEngineeringReportModel({
+        analysis: solarAnalysis,
+        jurisdictionId: lang === 'fr' ? 'QC' : 'ON',
+        inputs: baseInputs(lang === 'fr' ? 'QC' : 'ON'),
+        lang,
+        generatedDate: new Date('2026-03-10T12:00:00Z')
+      });
+
+      // Demonstrated demand & verdict math remain strictly identical to clean import data
+      assert.strictEqual(model.summary.baselineDemandAmps, cleanModel.summary.baselineDemandAmps);
+      assert.strictEqual(model.summary.totalAugmentedAmps, cleanModel.summary.totalAugmentedAmps);
+      assert.strictEqual(model.summary.verdict.status, cleanModel.summary.verdict.status);
+      assert.strictEqual(model.conclusionRequiresAttention, true);
+
+      // Page 1 verification checklist & Page 2 data-quality notices include gross-demand masking + peak export info
+      if (lang === 'en') {
+        assert.ok(model.verificationItems[0].includes('Solar PV / battery / bidirectional flow'));
+        assert.ok(model.verificationItems[0].includes('21.3 A'));
+        assert.ok(model.evidence.dataQualityNotes[0].includes('flowDirection=19'));
+        assert.ok(model.evidence.dataQualityNotes[0].includes('21.3 A'));
+        assert.ok(model.evidence.dataQualityNotes[1].includes('Gross-demand masking warning'));
+        assert.ok(model.evidence.dataQualityNotes[1].includes('CEC/NEC backfeed'));
+      } else {
+        assert.ok(model.verificationItems[0].includes('Solaire PV / batterie / flux bidirectionnel'));
+        assert.ok(model.verificationItems[0].includes('21,3 A'));
+        assert.ok(model.evidence.dataQualityNotes[0].includes('flowDirection=19'));
+        assert.ok(model.evidence.dataQualityNotes[0].includes('21,3 A'));
+        assert.ok(model.evidence.dataQualityNotes[1].includes('Masquage de demande brute'));
+        assert.ok(model.evidence.dataQualityNotes[1].includes('CCÉ/NEC'));
+      }
+
+      const bytes = buildEngineeringPdfBytes(model);
+      const latin1 = Buffer.from(bytes).toString('latin1');
+      assert.ok(latin1.includes('/Count 2'));
+      const actualXref = latin1.indexOf('\nxref\n') + 1;
+      const match = latin1.match(/startxref\n(\d+)\n%%EOF/);
+      assert.ok(match);
+      assert.strictEqual(Number(match[1]), actualXref);
+      // Confirm no WinAnsi replacement '?' appeared inside the rendered DER disclaimer text
+      assert.ok(!latin1.includes('gross demand?'));
+      assert.ok(!latin1.includes('demande brute?'));
+      if (lang === 'en') {
+        assert.ok(latin1.includes('Gross-demand masking warning'));
+        assert.ok(latin1.includes('21.3 A'));
+      } else {
+        assert.ok(latin1.includes('Masquage de demande brute'));
+        assert.ok(latin1.includes('21,3 A'));
+      }
+    }
+
+    // Net-labelled column only (no negative values) also surfaces bilingual notice in PDF
+    const netOnlyAnalysis: AnalysisState = {
+      ...analysis,
+      sourceFormat: 'excel',
+      bidirectionalFlags: {
+        hasReverseExportStream: false,
+        hasNegativeNetValues: false,
+        isNetLabelledColumn: true,
+        netColumnName: 'Net Consumption (kWh)',
+        highZeroImportRatio: false,
+        zeroImportRatio: 0.0035
+      }
+    };
+    const netEn = buildEngineeringReportModel({
+      analysis: netOnlyAnalysis,
+      jurisdictionId: 'BC',
+      inputs: baseInputs('BC'),
+      lang: 'en'
+    });
+    const netFr = buildEngineeringReportModel({
+      analysis: netOnlyAnalysis,
+      jurisdictionId: 'QC',
+      inputs: baseInputs('QC'),
+      lang: 'fr'
+    });
+    assert.ok(netEn.verificationItems[0].includes('Net Consumption (kWh)'));
+    assert.ok(netEn.evidence.dataQualityNotes[0].includes('Net Consumption (kWh)'));
+    assert.ok(netEn.evidence.dataQualityNotes[1].includes('Gross-demand masking notice'));
+    assert.ok(netFr.verificationItems[0].includes('Net Consumption (kWh)'));
+    assert.ok(netFr.evidence.dataQualityNotes[0].includes('Net Consumption (kWh)'));
+    assert.ok(netFr.evidence.dataQualityNotes[1].includes('Avis de masquage'));
   });
 });
 

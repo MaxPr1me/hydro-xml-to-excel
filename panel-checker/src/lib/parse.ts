@@ -1,20 +1,68 @@
 import { z } from 'zod';
 import Papa from 'papaparse';
-import { ColumnMapping, CsvPreview, IntervalDatum, IntervalUnit } from '../types';
+import { BidirectionalFlags, ColumnMapping, CsvPreview, IntervalDatum, IntervalUnit } from '../types';
 import { toIntervalDatum } from './units';
 import { loadXlsx, type ExcelDate, type SheetDataModule } from './xlsxLoader';
 
 const ACCEPTED_CADENCE = [15, 30, 60];
-const MAX_CADENCE_SAMPLE = 50;
+const MAX_COLUMN_SAMPLE = 50;
 const MAX_GREEN_BUTTON_DELTA_SAMPLE = 500;
 const CADENCE_TOLERANCE_MINUTES = 1;
+const MIXED_CADENCE_MIN_RUN = 6;
+const FINER_SUBCADENCE_MIN_COUNT = 4;
+const OFF_GRID_MAX_RATIO = 0.01;
+const COARSER_ALT_CADENCE_MAX_RATIO = 0.05;
 const MS_PER_MINUTE = 60_000;
-const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
+const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MS_PER_YEAR = 365 * MS_PER_DAY;
+
+/** Engineering completeness policy on the trimmed 12-month analysis window (Issue #51). */
+export const MIN_COMPLETENESS_PERCENT = 90;
+export const WARN_COMPLETENESS_PERCENT = 98;
+export const MAX_CONTIGUOUS_GAP_HOURS = 14 * 24;
+export const WARN_CONTIGUOUS_GAP_HOURS = 24;
+
+export interface SeriesCompletenessMetrics {
+  actualIntervals: number;
+  expectedIntervals: number;
+  missingIntervals: number;
+  completenessPercent: number;
+  maxGapHours: number;
+  maxGapIntervals: number;
+}
 const ESPI_NS = 'http://naesb.org/espi';
 const ATOM_NS = 'http://www.w3.org/2005/Atom';
 const ESPI_FLOW_FORWARD = 1;
+const ESPI_FLOW_NET = 4;
+const ESPI_FLOW_REVERSE = 19;
 const ESPI_ACCUMULATION_DELTA_DATA = 4;
+const HIGH_ZERO_IMPORT_THRESHOLD = 0.15;
+const NET_COLUMN_HEADER_PATTERN = /\bnet(?:te)?\b/i;
+
+export function emptyBidirectionalFlags(): BidirectionalFlags {
+  return {
+    hasReverseExportStream: false,
+    hasNegativeNetValues: false,
+    isNetLabelledColumn: false,
+    highZeroImportRatio: false
+  };
+}
+
+export function hasBidirectionalIndicator(flags?: BidirectionalFlags | null): boolean {
+  if (!flags) return false;
+  return Boolean(
+    flags.hasReverseExportStream ||
+      flags.hasNegativeNetValues ||
+      flags.isNetLabelledColumn ||
+      flags.highZeroImportRatio
+  );
+}
+
+export function hasActiveReverseFlow(flags?: BidirectionalFlags | null): boolean {
+  if (!flags) return false;
+  return Boolean(flags.hasReverseExportStream || flags.hasNegativeNetValues);
+}
 // NAESB ESPI AccumulationKind: 1 = bulkQuantity, 2 = continuousCumulative, 3 = cumulative.
 const ESPI_ACCUMULATION_CUMULATIVE = new Set([1, 2, 3]);
 const ESPI_SERVICE_ELECTRICITY = 0;
@@ -344,7 +392,7 @@ function findTimestampColumnIndex(
     return headerMatch;
   }
 
-  const sample = rows.slice(0, MAX_CADENCE_SAMPLE);
+  const sample = rows.slice(0, MAX_COLUMN_SAMPLE);
   const parseCounts = columns.map(() => 0);
   sample.forEach((row) => {
     if (!Array.isArray(row)) {
@@ -611,7 +659,7 @@ export function guessTimestampColumn(preview: CsvPreview): string | null {
     return headerMatch;
   }
 
-  const sample = preview.rows.slice(0, MAX_CADENCE_SAMPLE);
+  const sample = preview.rows.slice(0, MAX_COLUMN_SAMPLE);
   const counts: number[] = preview.columns.map(() => 0);
   sample.forEach((row: Record<string, string | undefined>) => {
     preview.columns.forEach((column: string, index: number) => {
@@ -633,7 +681,7 @@ export function guessTimestampColumn(preview: CsvPreview): string | null {
 }
 
 export function guessValueColumn(preview: CsvPreview, timestampColumn?: string): string | null {
-  const sample = preview.rows.slice(0, MAX_CADENCE_SAMPLE);
+  const sample = preview.rows.slice(0, MAX_COLUMN_SAMPLE);
   const counts: number[] = preview.columns.map((column: string) => {
     if (column === timestampColumn) {
       return 0;
@@ -1201,6 +1249,7 @@ interface SelectedGreenButtonStream {
   multiplier: number;
   tzOffsetSeconds: number;
   selectedFromLinkedStream: boolean;
+  selectedMeterKey?: string;
   warnings: string[];
 }
 
@@ -1234,14 +1283,30 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): SelectedGreenButtonSt
     if (deliveredStreams.length > 0) {
       const evaluated = deliveredStreams.map((stream) => {
         const series = normalizeGreenButtonReadings(stream.readings, stream.readingType.intervalLength);
-        const isSupportedCadence = series.deltaSeconds > 0 && series.deltaSeconds <= 60 * 60;
+        const cadenceMinutes = Math.round(series.deltaSeconds / 60);
+        const isSupportedCadence =
+          series.deltaSeconds > 0 && series.deltaSeconds <= 60 * 60 && ACCEPTED_CADENCE.includes(cadenceMinutes);
         const isFullYear =
           series.samples.length > 1 && series.spanMs >= MS_PER_YEAR - series.deltaSeconds * 1000;
+        let isSufficientlyComplete = false;
+        if (isSupportedCadence && isFullYear) {
+          const lastStart = series.samples[series.samples.length - 1].startSeconds;
+          const cutoffSec = lastStart - SECONDS_PER_YEAR;
+          const trailingDates = series.samples
+            .filter((s) => s.startSeconds >= cutoffSec)
+            .map((s) => new Date(s.startSeconds * 1000));
+          if (trailingDates.length >= 4) {
+            const metrics = computeSeriesCompleteness(trailingDates, cadenceMinutes);
+            isSufficientlyComplete =
+              metrics.completenessPercent >= MIN_COMPLETENESS_PERCENT &&
+              metrics.maxGapHours <= MAX_CONTIGUOUS_GAP_HOURS;
+          }
+        }
         return {
           stream,
           series,
           isSupportedCadence,
-          isEligible: isSupportedCadence && isFullYear
+          isEligible: isSupportedCadence && isFullYear && isSufficientlyComplete
         };
       });
 
@@ -1272,6 +1337,7 @@ function selectGreenButtonReadings(feed: GreenButtonFeed): SelectedGreenButtonSt
         multiplier: winner.stream.readingType.powerOfTenMultiplier ?? 0,
         tzOffsetSeconds: winner.stream.tzOffsetSeconds ?? feed.tzOffsetSeconds,
         selectedFromLinkedStream: true,
+        selectedMeterKey: winner.stream.meterKey,
         warnings
       };
     }
@@ -1491,13 +1557,185 @@ export function parseGreenButtonXml(text: string): CsvPreview {
   return buildGreenButtonPreview(readGreenButtonFeed(parseXml(text)));
 }
 
+/**
+ * Audits sibling electricity streams in a Green Button ESPI feed for bidirectional power flow,
+ * solar PV / battery exports (flowDirection=19), negative net exchange (flowDirection=4 with < 0),
+ * and high zero-import share (>15% zeros alongside active export indicators).
+ *
+ * Purely diagnostic: never modifies the selected forward import stream or demonstrated demand math.
+ */
+function auditGreenButtonBidirectional(
+  feed: GreenButtonFeed,
+  selectedMeterKey: string | undefined,
+  selectedSamples: Array<{ startSeconds: number; rawValue: number }>,
+  selectedDeltaSeconds: number,
+  selectedScaleFactor: number
+): BidirectionalFlags {
+  const flags = emptyBidirectionalFlags();
+  if (!selectedSamples.length) {
+    return flags;
+  }
+
+  const windowEndSeconds = selectedSamples[selectedSamples.length - 1].startSeconds;
+  const windowStartSeconds = windowEndSeconds - SECONDS_PER_YEAR;
+  const selectedUpKey = selectedMeterKey ? usagePointKey(selectedMeterKey) : null;
+
+  let peakReverseExportKw = 0;
+  let peakReverseExportAmps = 0;
+  let reverseExportIntervalCount = 0;
+  let negativeIntervalCount = 0;
+
+  // Check selected import stream itself for any negative values and trailing-year zero-import share.
+  const trailingSelected = selectedSamples.filter((s) => s.startSeconds >= windowStartSeconds);
+  const importAuditSamples = trailingSelected.length ? trailingSelected : selectedSamples;
+  let importZeroCount = 0;
+  let selectedNegCount = 0;
+  let selectedMaxNegRaw = 0;
+  for (let i = 0; i < importAuditSamples.length; i += 1) {
+    const val = importAuditSamples[i].rawValue;
+    if (val === 0) {
+      importZeroCount += 1;
+    } else if (val < 0) {
+      selectedNegCount += 1;
+      const mag = Math.abs(val);
+      if (mag > selectedMaxNegRaw) {
+        selectedMaxNegRaw = mag;
+      }
+    }
+  }
+  if (selectedNegCount > 0) {
+    flags.hasNegativeNetValues = true;
+    negativeIntervalCount += selectedNegCount;
+    if (selectedDeltaSeconds > 0 && selectedMaxNegRaw > 0) {
+      const kw = (selectedMaxNegRaw * selectedScaleFactor) / (selectedDeltaSeconds / 3600);
+      const amps = (kw * 1000) / 240;
+      if (amps > peakReverseExportAmps) {
+        peakReverseExportAmps = amps;
+        peakReverseExportKw = kw;
+      }
+    }
+  }
+
+  for (const stream of feed.streams) {
+    if (
+      !isElectricStream(stream) ||
+      !isWattHourEnergyReadingType(stream.readingType) ||
+      isCumulativeAccumulation(stream.readingType.accumulationBehaviour)
+    ) {
+      continue;
+    }
+
+    // Keep multi-UsagePoint feeds scoped to the selected premise when both UsagePoints are identifiable.
+    if (selectedUpKey && stream.meterKey) {
+      const streamUpKey = usagePointKey(stream.meterKey);
+      if (streamUpKey && streamUpKey !== selectedUpKey) {
+        continue;
+      }
+    }
+
+    const flow = stream.readingType.flowDirection;
+    if (flow !== ESPI_FLOW_REVERSE && flow !== ESPI_FLOW_NET) {
+      continue;
+    }
+
+    const series = normalizeGreenButtonReadings(stream.readings, stream.readingType.intervalLength);
+    if (!series.samples.length) {
+      continue;
+    }
+
+    const inWindow = series.samples.filter(
+      (sample) => sample.startSeconds >= windowStartSeconds && sample.startSeconds <= windowEndSeconds
+    );
+    const scopedSamples = inWindow.length ? inWindow : series.samples;
+    const streamMultiplier = stream.readingType.powerOfTenMultiplier ?? 0;
+
+    if (flow === ESPI_FLOW_REVERSE) {
+      let posCount = 0;
+      let maxPosRaw = 0;
+      for (let i = 0; i < scopedSamples.length; i += 1) {
+        const val = scopedSamples[i].rawValue;
+        if (val > 0) {
+          posCount += 1;
+          if (val > maxPosRaw) {
+            maxPosRaw = val;
+          }
+        }
+      }
+      if (posCount > 0) {
+        flags.hasReverseExportStream = true;
+        reverseExportIntervalCount += posCount;
+        if (series.deltaSeconds > 0) {
+          const { scaleFactor } = resolveWhToKwhScaleFactor(streamMultiplier, scopedSamples, series.deltaSeconds);
+          const kw = (maxPosRaw * scaleFactor) / (series.deltaSeconds / 3600);
+          const amps = (kw * 1000) / 240;
+          if (amps > peakReverseExportAmps) {
+            peakReverseExportAmps = amps;
+            peakReverseExportKw = kw;
+          }
+        }
+      }
+    } else if (flow === ESPI_FLOW_NET) {
+      let negCount = 0;
+      let maxNegRaw = 0;
+      for (let i = 0; i < scopedSamples.length; i += 1) {
+        const val = scopedSamples[i].rawValue;
+        if (val < 0) {
+          negCount += 1;
+          const mag = Math.abs(val);
+          if (mag > maxNegRaw) {
+            maxNegRaw = mag;
+          }
+        }
+      }
+      if (negCount > 0) {
+        flags.hasNegativeNetValues = true;
+        negativeIntervalCount += negCount;
+        if (series.deltaSeconds > 0) {
+          const absSamples = scopedSamples.map((s) => ({
+            startSeconds: s.startSeconds,
+            rawValue: Math.abs(s.rawValue)
+          }));
+          const { scaleFactor } = resolveWhToKwhScaleFactor(streamMultiplier, absSamples, series.deltaSeconds);
+          const kw = (maxNegRaw * scaleFactor) / (series.deltaSeconds / 3600);
+          const amps = (kw * 1000) / 240;
+          if (amps > peakReverseExportAmps) {
+            peakReverseExportAmps = amps;
+            peakReverseExportKw = kw;
+          }
+        }
+      }
+    }
+  }
+
+  const zeroImportRatio = importAuditSamples.length > 0 ? importZeroCount / importAuditSamples.length : 0;
+  if (zeroImportRatio > HIGH_ZERO_IMPORT_THRESHOLD && (flags.hasReverseExportStream || flags.hasNegativeNetValues)) {
+    flags.highZeroImportRatio = true;
+  }
+
+  if (peakReverseExportAmps > 0) {
+    flags.peakReverseExportAmps = Number(peakReverseExportAmps.toFixed(2));
+    flags.peakReverseExportKw = Number(peakReverseExportKw.toFixed(2));
+  }
+  if (reverseExportIntervalCount > 0) {
+    flags.reverseExportIntervalCount = reverseExportIntervalCount;
+  }
+  if (negativeIntervalCount > 0) {
+    flags.negativeIntervalCount = negativeIntervalCount;
+  }
+  if (hasBidirectionalIndicator(flags)) {
+    flags.zeroImportRatio = Number(zeroImportRatio.toFixed(4));
+  }
+
+  return flags;
+}
+
 export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
   if (!feed.allReadings.length) {
     throw new Error('No valid data found in the XML file.');
   }
 
   const selected = selectGreenButtonReadings(feed);
-  const { series, multiplier, tzOffsetSeconds, selectedFromLinkedStream } = selected;
+  const { series, multiplier, tzOffsetSeconds, selectedFromLinkedStream, selectedMeterKey } = selected;
   const { samples, deltaSeconds, spanMs, conflictingDuplicateCount, hasMixedDurations } = series;
 
   if (!samples.length) {
@@ -1525,7 +1763,21 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
     }
   }
 
-  const warnings: string[] = [...selected.warnings];
+  const activeSamples = filteredSamples.length ? filteredSamples : samples;
+  const activeDates = activeSamples.map((entry) => new Date(entry.startSeconds * 1000));
+  const validatedCadenceMinutes = inferCadenceMinutes(activeDates);
+
+  const lastStartSec = activeSamples[activeSamples.length - 1].startSeconds;
+  const cutoffSec = lastStartSec - SECONDS_PER_YEAR;
+  const trailingYearDates = activeSamples
+    .filter((entry) => entry.startSeconds >= cutoffSec)
+    .map((entry) => new Date(entry.startSeconds * 1000));
+  const { warnings: completenessWarnings } = validateSeriesCompleteness(
+    trailingYearDates,
+    validatedCadenceMinutes
+  );
+
+  const warnings: string[] = [...selected.warnings, ...completenessWarnings];
   if (conflictingDuplicateCount > 0) {
     const label = conflictingDuplicateCount === 1 ? 'duplicate timestamp' : 'duplicate timestamps';
     warnings.push(
@@ -1540,14 +1792,22 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
 
   const { scaleFactor, warning: microKwhWarning } = resolveWhToKwhScaleFactor(
     multiplier,
-    filteredSamples.length ? filteredSamples : samples,
+    activeSamples,
     deltaSeconds
   );
   if (microKwhWarning) {
     warnings.push(microKwhWarning);
   }
 
-  const rows = filteredSamples.map((entry) => {
+  const bidirectionalFlags = auditGreenButtonBidirectional(
+    feed,
+    selectedMeterKey,
+    activeSamples,
+    deltaSeconds,
+    scaleFactor
+  );
+
+  const rows = activeSamples.map((entry) => {
     const kwh = entry.rawValue * scaleFactor;
     const amps = (kwh / (deltaSeconds / 3600) * 1000) / 240;
     return {
@@ -1558,9 +1818,15 @@ export function buildGreenButtonPreview(feed: GreenButtonFeed): CsvPreview {
   });
 
   if (warnings.length) {
-    return { columns: ['timestamp', 'energy_kwh', 'amps'], rows, warning: warnings[0], warnings };
+    return {
+      columns: ['timestamp', 'energy_kwh', 'amps'],
+      rows,
+      warning: warnings[0],
+      warnings,
+      bidirectionalFlags
+    };
   }
-  return { columns: ['timestamp', 'energy_kwh', 'amps'], rows };
+  return { columns: ['timestamp', 'energy_kwh', 'amps'], rows, bidirectionalFlags };
 }
 
 export function resolveKnownXmlMapping(preview: CsvPreview): ColumnMapping | null {
@@ -1592,8 +1858,10 @@ export interface MappingResult {
   coverageStart: Date;
   coverageEnd: Date;
   maxAmps: number;
+  completeness?: SeriesCompletenessMetrics;
   warnings?: string[];
   discardedRowCount?: number;
+  bidirectionalFlags?: BidirectionalFlags;
 }
 
 export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): MappingResult {
@@ -1649,12 +1917,12 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
     toIntervalDatum(row.timestamp, row.value, mapping.unit, mapping.voltage, cadenceMinutes)
   );
 
-  const trimmed = enforceYearWindow(records);
+  const { trimmed, completeness, warnings: completenessWarnings } = enforceYearWindow(records, cadenceMinutes);
   const maxAmps = maxDatumAmps(trimmed);
   const coverageStart = trimmed[0].timestamp;
   const coverageEnd = trimmed[trimmed.length - 1].timestamp;
 
-  const extraWarnings: Array<string | undefined> = [buildStaleDataWarning(coverageEnd)];
+  const extraWarnings: Array<string | undefined> = [buildStaleDataWarning(coverageEnd), ...completenessWarnings];
   if (conflictingDuplicateCount > 0) {
     const label = conflictingDuplicateCount === 1 ? 'duplicate timestamp' : 'duplicate timestamps';
     extraWarnings.push(
@@ -1664,11 +1932,65 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
   const totalInputRows = preview.rows.length + (preview.discardedRowCount ?? 0);
   if (discardedRowCount > 0 && totalInputRows > 0 && discardedRowCount / totalInputRows >= 0.01) {
     extraWarnings.push(
-      `Skipped ${discardedRowCount.toLocaleString()} rows with invalid timestamps or non-numeric readings during import.`
+      `Skipped ${discardedRowCount.toLocaleString('en-CA')} rows with invalid timestamps or non-numeric readings during import.`
     );
   }
 
   const warnings = collectUniqueWarnings(preview.warnings ?? (preview.warning ? [preview.warning] : []), extraWarnings);
+
+  const previewFlags = preview.bidirectionalFlags ?? emptyBidirectionalFlags();
+  const headerMatchesNet = NET_COLUMN_HEADER_PATTERN.test(mapping.valueColumn);
+  const isNetLabelledColumn = previewFlags.isNetLabelledColumn || headerMatchesNet;
+  const netColumnName = previewFlags.netColumnName ?? (headerMatchesNet ? mapping.valueColumn : undefined);
+
+  let mappedNegativeCount = 0;
+  let mappedMaxNegAmps = 0;
+  let mappedZeroCount = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const datum = trimmed[i];
+    if (datum.value < 0) {
+      mappedNegativeCount += 1;
+      const negAmps = Math.abs(datum.amps);
+      if (negAmps > mappedMaxNegAmps) {
+        mappedMaxNegAmps = negAmps;
+      }
+    } else if (datum.value === 0) {
+      mappedZeroCount += 1;
+    }
+  }
+
+  const hasNegativeNetValues = previewFlags.hasNegativeNetValues || mappedNegativeCount > 0;
+  const negativeIntervalCount = Math.max(previewFlags.negativeIntervalCount ?? 0, mappedNegativeCount);
+
+  let peakReverseExportAmps = previewFlags.peakReverseExportAmps;
+  let peakReverseExportKw = previewFlags.peakReverseExportKw;
+  if (mappedMaxNegAmps > 0 && mappedMaxNegAmps > (peakReverseExportAmps ?? 0)) {
+    peakReverseExportAmps = Number(mappedMaxNegAmps.toFixed(2));
+    peakReverseExportKw = Number(((mappedMaxNegAmps * mapping.voltage) / 1000).toFixed(2));
+  }
+
+  const zeroImportRatio = trimmed.length > 0 ? mappedZeroCount / trimmed.length : 0;
+  const highZeroImportRatio =
+    previewFlags.highZeroImportRatio ||
+    (zeroImportRatio > HIGH_ZERO_IMPORT_THRESHOLD &&
+      (previewFlags.hasReverseExportStream || hasNegativeNetValues || isNetLabelledColumn));
+
+  const bidirectionalFlags: BidirectionalFlags = {
+    hasReverseExportStream: previewFlags.hasReverseExportStream,
+    hasNegativeNetValues,
+    isNetLabelledColumn,
+    highZeroImportRatio,
+    ...(peakReverseExportAmps !== undefined ? { peakReverseExportAmps } : {}),
+    ...(peakReverseExportKw !== undefined ? { peakReverseExportKw } : {}),
+    ...(previewFlags.reverseExportIntervalCount
+      ? { reverseExportIntervalCount: previewFlags.reverseExportIntervalCount }
+      : {}),
+    ...(negativeIntervalCount > 0 ? { negativeIntervalCount } : {}),
+    ...(netColumnName ? { netColumnName } : {}),
+    ...(previewFlags.hasReverseExportStream || hasNegativeNetValues || isNetLabelledColumn || highZeroImportRatio
+      ? { zeroImportRatio: Number(zeroImportRatio.toFixed(4)) }
+      : {})
+  };
 
   return {
     data: trimmed,
@@ -1677,6 +1999,8 @@ export function mapRecords(preview: CsvPreview, mapping: ColumnMapping): Mapping
     coverageStart,
     coverageEnd,
     maxAmps,
+    completeness,
+    bidirectionalFlags,
     ...(discardedRowCount > 0 ? { discardedRowCount } : {}),
     ...(warnings.length ? { warnings } : {})
   };
@@ -1796,7 +2120,7 @@ function mapNsPowerRows(
   const mergedSeries = mergeDuplicateTimestamps(series);
 
   const cadenceMinutes = inferCadenceMinutes(mergedSeries.map((entry) => entry.timestamp));
-  assertCadenceContinuity(mergedSeries, cadenceMinutes);
+  assertSmocTimestampAlignment(mergedSeries, cadenceMinutes);
 
   const records = mergedSeries.map((entry) =>
     toIntervalDatum(entry.timestamp, entry.amps, 'Amps', 240, cadenceMinutes)
@@ -1823,11 +2147,44 @@ function finalizeNsPowerSeries(
   cadenceMinutes: number,
   extraWarnings?: string[]
 ): MappingResult {
-  const trimmed = enforceYearWindow(records);
+  const { trimmed, completeness, warnings: completenessWarnings } = enforceYearWindow(records, cadenceMinutes);
   const maxAmps = maxDatumAmps(trimmed);
   const coverageStart = trimmed[0].timestamp;
   const coverageEnd = trimmed[trimmed.length - 1].timestamp;
-  const warnings = collectUniqueWarnings(extraWarnings, [buildStaleDataWarning(coverageEnd)]);
+  const warnings = collectUniqueWarnings(extraWarnings, [buildStaleDataWarning(coverageEnd)], completenessWarnings);
+
+  let negCount = 0;
+  let maxNegAmps = 0;
+  let zeroCount = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const datum = trimmed[i];
+    if (datum.value < 0) {
+      negCount += 1;
+      const mag = Math.abs(datum.amps);
+      if (mag > maxNegAmps) {
+        maxNegAmps = mag;
+      }
+    } else if (datum.value === 0) {
+      zeroCount += 1;
+    }
+  }
+  const zeroImportRatio = trimmed.length > 0 ? zeroCount / trimmed.length : 0;
+  const hasNegativeNetValues = negCount > 0;
+  const highZeroImportRatio = zeroImportRatio > HIGH_ZERO_IMPORT_THRESHOLD && hasNegativeNetValues;
+  const bidirectionalFlags: BidirectionalFlags = {
+    hasReverseExportStream: false,
+    hasNegativeNetValues,
+    isNetLabelledColumn: false,
+    highZeroImportRatio,
+    ...(maxNegAmps > 0
+      ? {
+          peakReverseExportAmps: Number(maxNegAmps.toFixed(2)),
+          peakReverseExportKw: Number(((maxNegAmps * 240) / 1000).toFixed(2))
+        }
+      : {}),
+    ...(negCount > 0 ? { negativeIntervalCount: negCount } : {}),
+    ...(hasNegativeNetValues ? { zeroImportRatio: Number(zeroImportRatio.toFixed(4)) } : {})
+  };
 
   return {
     data: trimmed,
@@ -1836,6 +2193,8 @@ function finalizeNsPowerSeries(
     coverageStart,
     coverageEnd,
     maxAmps,
+    completeness,
+    bidirectionalFlags,
     ...(warnings.length ? { warnings } : {})
   };
 }
@@ -1892,7 +2251,7 @@ function deriveNsPowerAmps(
   return Math.max(...values);
 }
 
-function assertCadenceContinuity(series: Array<{ timestamp: Date }>, cadenceMinutes: number) {
+function assertSmocTimestampAlignment(series: Array<{ timestamp: Date }>, cadenceMinutes: number) {
   const tolerance = Math.max(CADENCE_TOLERANCE_MINUTES, 1);
   for (let i = 1; i < series.length; i += 1) {
     const deltaMinutes = (series[i].timestamp.getTime() - series[i - 1].timestamp.getTime()) / MS_PER_MINUTE;
@@ -1900,7 +2259,7 @@ function assertCadenceContinuity(series: Array<{ timestamp: Date }>, cadenceMinu
     const nearestExpected = multiples * cadenceMinutes;
     if (Math.abs(deltaMinutes - nearestExpected) > tolerance) {
       throw new Error(
-        'Detected gaps larger than the expected cadence in the NS Power SMOC data. Fill or explain missing intervals before retrying.'
+        'Detected off-grid timestamps that do not align with the expected cadence in the NS Power SMOC data. Check for irregular intervals or clock drift before retrying.'
       );
     }
   }
@@ -1910,19 +2269,39 @@ export function validateCadence(records: IntervalDatum[]): { cadenceMinutes: num
   return { cadenceMinutes: inferCadenceMinutes(records.map((record) => record.timestamp)) };
 }
 
+function ensureSortedDates(dates: Date[]): Date[] {
+  for (let i = 1; i < dates.length; i += 1) {
+    if (dates[i].getTime() < dates[i - 1].getTime()) {
+      return [...dates].sort((a, b) => a.getTime() - b.getTime());
+    }
+  }
+  return dates;
+}
+
 export function inferCadenceMinutes(dates: Date[]): number {
   if (dates.length < 4) {
     throw new Error('Need at least a few rows with valid timestamps to understand the cadence.');
   }
 
-  const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
-  const sample = sorted.slice(0, Math.min(sorted.length, MAX_CADENCE_SAMPLE));
+  const sorted = ensureSortedDates(dates);
 
+  // Scan the entire series (O(n)) so mid-year cadence changes and off-grid timestamps are never missed.
   const deltas: number[] = [];
-  for (let i = 1; i < sample.length; i += 1) {
-    const delta = (sample[i].getTime() - sample[i - 1].getTime()) / MS_PER_MINUTE;
+  const roundedCounts = new Map<number, number>();
+  let cadence = 0;
+  let maxCount = 0;
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const delta = (sorted[i].getTime() - sorted[i - 1].getTime()) / MS_PER_MINUTE;
     if (delta > 0) {
       deltas.push(delta);
+      const rounded = Math.round(delta);
+      const count = (roundedCounts.get(rounded) ?? 0) + 1;
+      roundedCounts.set(rounded, count);
+      if (count > maxCount) {
+        maxCount = count;
+        cadence = rounded;
+      }
     }
   }
 
@@ -1930,19 +2309,8 @@ export function inferCadenceMinutes(dates: Date[]): number {
     throw new Error('Unable to compute cadence from the first rows. Check for duplicate or missing timestamps.');
   }
 
-  const cadence = mode(deltas.map((delta) => Math.round(delta)));
   if (cadence > 60) {
     throw new Error(`Data timestep is larger than 60 minutes: ${cadence} minutes.`);
-  }
-
-  const inconsistent = deltas.some((delta) => {
-    const rounded = Math.round(delta);
-    const multiples = Math.max(1, Math.round(rounded / cadence));
-    const nearestExpected = multiples * cadence;
-    return Math.abs(rounded - nearestExpected) > CADENCE_TOLERANCE_MINUTES;
-  });
-  if (inconsistent) {
-    throw new Error('Intervals appear irregular within the first few dozen rows. Check for missing readings or gaps.');
   }
 
   if (!ACCEPTED_CADENCE.includes(cadence)) {
@@ -1951,14 +2319,148 @@ export function inferCadenceMinutes(dates: Date[]): number {
     );
   }
 
+  const altCadences = ACCEPTED_CADENCE.filter((value) => value !== cadence);
+  const altCounts = new Map<number, number>();
+  const altCurRuns = new Map<number, number>();
+  const altMaxRuns = new Map<number, number>();
+  let offGridCount = 0;
+
+  for (let i = 0; i < deltas.length; i += 1) {
+    const delta = deltas[i];
+    const multiples = Math.max(1, Math.round(delta / cadence));
+    const nearestExpected = multiples * cadence;
+    if (Math.abs(delta - nearestExpected) > CADENCE_TOLERANCE_MINUTES) {
+      offGridCount += 1;
+    }
+
+    for (let j = 0; j < altCadences.length; j += 1) {
+      const alt = altCadences[j];
+      if (Math.abs(delta - alt) <= CADENCE_TOLERANCE_MINUTES) {
+        altCounts.set(alt, (altCounts.get(alt) ?? 0) + 1);
+        const run = (altCurRuns.get(alt) ?? 0) + 1;
+        altCurRuns.set(alt, run);
+        if (run > (altMaxRuns.get(alt) ?? 0)) {
+          altMaxRuns.set(alt, run);
+        }
+      } else {
+        altCurRuns.set(alt, 0);
+      }
+    }
+  }
+
+  const totalDeltas = deltas.length;
+  for (let j = 0; j < altCadences.length; j += 1) {
+    const alt = altCadences[j];
+    const count = altCounts.get(alt) ?? 0;
+    const maxRun = altMaxRuns.get(alt) ?? 0;
+    const isFinerSubcadence = alt < cadence;
+    const mixedDetected = isFinerSubcadence
+      ? count >= FINER_SUBCADENCE_MIN_COUNT || count / totalDeltas > OFF_GRID_MAX_RATIO
+      : maxRun >= MIXED_CADENCE_MIN_RUN || count / totalDeltas > COARSER_ALT_CADENCE_MAX_RATIO;
+    if (mixedDetected) {
+      const smaller = Math.min(cadence, alt);
+      const larger = Math.max(cadence, alt);
+      throw new Error(
+        `Mixed interval cadences detected across the series (both ${smaller}-minute and ${larger}-minute intervals). Upload a file with a single consistent cadence.`
+      );
+    }
+  }
+
+  if ((totalDeltas < 100 && offGridCount > 0) || offGridCount / totalDeltas > OFF_GRID_MAX_RATIO) {
+    throw new Error(
+      'Intervals appear irregular across the series (timestamps do not align with the detected cadence). Check for mixed cadences, clock drift, or malformed timestamps.'
+    );
+  }
+
   return cadence;
 }
 
-function enforceYearWindow(records: IntervalDatum[]): IntervalDatum[] {
+export function computeSeriesCompleteness(timestamps: Date[], cadenceMinutes: number): SeriesCompletenessMetrics {
+  if (!timestamps.length || cadenceMinutes <= 0) {
+    return {
+      actualIntervals: timestamps.length,
+      expectedIntervals: Math.max(1, timestamps.length),
+      missingIntervals: 0,
+      completenessPercent: timestamps.length ? 100 : 0,
+      maxGapHours: 0,
+      maxGapIntervals: 0
+    };
+  }
+
+  const sorted = ensureSortedDates(timestamps);
+  const intervalMs = cadenceMinutes * MS_PER_MINUTE;
+  const startMs = sorted[0].getTime();
+  const endMs = sorted[sorted.length - 1].getTime();
+  const spanMs = Math.max(0, endMs - startMs);
+  const expectedIntervals = Math.max(1, Math.round(spanMs / intervalMs) + 1);
+  const actualIntervals = sorted.length;
+  const missingIntervals = Math.max(0, expectedIntervals - actualIntervals);
+  const completenessPercent = Math.min(100, (actualIntervals / expectedIntervals) * 100);
+
+  let maxMissingMs = 0;
+  for (let i = 1; i < sorted.length; i += 1) {
+    const deltaMs = sorted[i].getTime() - sorted[i - 1].getTime();
+    const missingMs = deltaMs - intervalMs;
+    if (missingMs > maxMissingMs) {
+      maxMissingMs = missingMs;
+    }
+  }
+
+  return {
+    actualIntervals,
+    expectedIntervals,
+    missingIntervals,
+    completenessPercent,
+    maxGapHours: maxMissingMs / MS_PER_HOUR,
+    maxGapIntervals: Math.round(maxMissingMs / intervalMs)
+  };
+}
+
+export function validateSeriesCompleteness(
+  timestamps: Date[],
+  cadenceMinutes: number
+): { metrics: SeriesCompletenessMetrics; warnings: string[] } {
+  const metrics = computeSeriesCompleteness(timestamps, cadenceMinutes);
+
+  if (metrics.completenessPercent < MIN_COMPLETENESS_PERCENT) {
+    throw new Error(
+      `Interval data is too incomplete for analysis (${metrics.completenessPercent.toFixed(1)}% complete: ${metrics.actualIntervals.toLocaleString('en-CA')} of ${metrics.expectedIntervals.toLocaleString('en-CA')} expected intervals; at least ${MIN_COMPLETENESS_PERCENT}% is required).`
+    );
+  }
+
+  if (metrics.maxGapHours > MAX_CONTIGUOUS_GAP_HOURS) {
+    const gapDays = (metrics.maxGapHours / 24).toFixed(1);
+    const maxDays = Math.round(MAX_CONTIGUOUS_GAP_HOURS / 24);
+    throw new Error(
+      `Interval data has a contiguous missing gap of ${gapDays} days (maximum allowed is ${maxDays} days). Continuous 12-month coverage is required to establish demonstrated peak demand.`
+    );
+  }
+
+  const warnings: string[] = [];
+  if (metrics.completenessPercent < WARN_COMPLETENESS_PERCENT) {
+    warnings.push(
+      `Interval data completeness is ${metrics.completenessPercent.toFixed(1)}% (${metrics.missingIntervals.toLocaleString('en-CA')} missing of ${metrics.expectedIntervals.toLocaleString('en-CA')} expected intervals). Confirm that missing readings do not coincide with peak demand.`
+    );
+  }
+  if (metrics.maxGapHours > WARN_CONTIGUOUS_GAP_HOURS) {
+    const gapHours = Math.round(metrics.maxGapHours);
+    warnings.push(
+      `Interval data contains a contiguous missing gap of ${gapHours} hours. Confirm with the AHJ that this gap did not occur during peak seasonal load.`
+    );
+  }
+
+  return { metrics, warnings };
+}
+
+function enforceYearWindow(
+  records: IntervalDatum[],
+  cadenceMinutes?: number
+): { trimmed: IntervalDatum[]; completeness: SeriesCompletenessMetrics; warnings: string[] } {
   if (!records.length) {
     throw new Error('No rows remained after parsing.');
   }
-  const intervalMs = records[0].intervalMinutes * MS_PER_MINUTE;
+  const effectiveCadence = cadenceMinutes ?? records[0].intervalMinutes;
+  const intervalMs = effectiveCadence * MS_PER_MINUTE;
   const startMs = records[0].timestamp.getTime();
   const endMs = records[records.length - 1].timestamp.getTime();
   if (endMs - startMs < MS_PER_YEAR - intervalMs) {
@@ -1973,7 +2475,11 @@ function enforceYearWindow(records: IntervalDatum[]): IntervalDatum[] {
   if (trimmedSpan < MS_PER_YEAR - intervalMs) {
     throw buildInsufficientCoverageError(trimmedSpan, intervalMs);
   }
-  return trimmed;
+  const { metrics: completeness, warnings } = validateSeriesCompleteness(
+    trimmed.map((record) => record.timestamp),
+    effectiveCadence
+  );
+  return { trimmed, completeness, warnings };
 }
 
 function mode(values: number[]): number {
@@ -2004,15 +2510,23 @@ export function computeDemandStats(records: IntervalDatum[]) {
   if (!records.length) {
     return null;
   }
+  const timestamps = records.map((record) => record.timestamp);
+  const cadenceMinutes = inferCadenceMinutes(timestamps);
+  const completeness = computeSeriesCompleteness(timestamps, cadenceMinutes);
   const amps = records.map((item) => item.amps).sort((a, b) => a - b);
   const ninetyFifth = percentile(amps, 0.95);
   const max = amps[amps.length - 1];
   return {
-    cadenceMinutes: validateCadence(records).cadenceMinutes,
+    cadenceMinutes,
     maxAmps: max,
     percentile95: ninetyFifth,
     start: records[0].timestamp,
-    end: records[records.length - 1].timestamp
+    end: records[records.length - 1].timestamp,
+    actualIntervals: completeness.actualIntervals,
+    expectedIntervals: completeness.expectedIntervals,
+    missingIntervals: completeness.missingIntervals,
+    completenessPercent: completeness.completenessPercent,
+    maxGapHours: completeness.maxGapHours
   };
 }
 

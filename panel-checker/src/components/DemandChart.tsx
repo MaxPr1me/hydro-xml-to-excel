@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import Plotly from 'plotly.js-dist-min';
 import type { Config, Data, Layout, ModeBarDefaultButtons } from 'plotly.js';
 import { IntervalDatum } from '../types';
-import { tryComputeDemandStats } from '../lib/parse';
-import { convertToKwh } from '../lib/units';
+import { tryComputeDemandStats, WARN_COMPLETENESS_PERCENT, WARN_CONTIGUOUS_GAP_HOURS } from '../lib/parse';
+import { convertToKwh, formatAmps } from '../lib/units';
 import { renderDemandProfileSnapshot } from '../lib/snapshots';
 import { trackAnalysisError, trackSummaryDownload } from '../analytics';
 import { buildSnapshotLabels, useI18n } from '../content/i18n';
@@ -26,11 +26,12 @@ export default function DemandChart({ data, chartRef, sectionRef }: Props) {
     if (!data.length) return null;
     const yLabel = metric === 'amps' ? copy.units.amps : 'kWh';
     const hoverSuffix = metric === 'amps' ? 'A' : 'kWh';
+    const hoverFormat = metric === 'amps' ? '.1f' : '.2f';
     const series = data.map((datum) => (metric === 'amps' ? datum.amps : convertToKwh(datum.value, datum.unit, datum.voltage, datum.intervalMinutes)));
     const peakIndex = data.reduce((maxIndex, datum, index, records) => (datum.amps > records[maxIndex].amps ? index : maxIndex), 0);
     const peakTimestamp = data[peakIndex]?.timestamp;
     const peakValue = series[peakIndex];
-    const trace: Data = { x: data.map((d) => d.timestamp), y: series, type: 'scatter', mode: 'lines', line: { color: '#1f6bc4', width: 2 }, name: yLabel, hovertemplate: `%{x}<br>%{y:.2f} ${hoverSuffix}<extra></extra>` };
+    const trace: Data = { x: data.map((d) => d.timestamp), y: series, type: 'scatter', mode: 'lines', line: { color: '#1f6bc4', width: 2 }, name: yLabel, hovertemplate: `%{x}<br>%{y:${hoverFormat}} ${hoverSuffix}<extra></extra>` };
     const peakTrace: Data = {
       x: peakTimestamp ? [peakTimestamp] : [],
       y: typeof peakValue === 'number' ? [peakValue] : [],
@@ -41,7 +42,7 @@ export default function DemandChart({ data, chartRef, sectionRef }: Props) {
       textposition: 'top center',
       textfont: { color: '#166534', size: 12 },
       name: copy.chart.peakLine,
-      hovertemplate: `${copy.chart.peakLine}<br>%{x}<br>%{y:.2f} ${hoverSuffix}<extra></extra>`
+      hovertemplate: `${copy.chart.peakLine}<br>%{x}<br>%{y:${hoverFormat}} ${hoverSuffix}<extra></extra>`
     };
     const layout: Partial<Layout> = {
       margin: { t: 32, r: 16, b: 48, l: 56 }, paper_bgcolor: 'rgba(255,255,255,0)', plot_bgcolor: 'rgba(255,255,255,0)',
@@ -80,7 +81,7 @@ export default function DemandChart({ data, chartRef, sectionRef }: Props) {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">{copy.chart.title}</h2>
-          {stats && <p className="text-sm text-slate-600">{copy.chart.peakLine} {stats.maxAmps.toFixed(0)} A · {copy.chart.percentile} {stats.percentile95.toFixed(0)} A</p>}
+          {stats && <p className="text-sm text-slate-600">{copy.chart.peakLine} {formatAmps(stats.maxAmps)} A · {copy.chart.percentile} {formatAmps(stats.percentile95)} A</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-slate-600">{copy.chart.view}</span>
@@ -96,7 +97,28 @@ export default function DemandChart({ data, chartRef, sectionRef }: Props) {
         <div className="grid gap-4 text-sm text-slate-600 sm:grid-cols-3">
           <div><p className="text-xs uppercase tracking-wide text-slate-500">{copy.report.cadence}</p><p className="font-semibold">{copy.chart.cadenceValue(stats.cadenceMinutes)}</p></div>
           <div><p className="text-xs uppercase tracking-wide text-slate-500">{copy.chart.coverage}</p><p className="font-semibold">{formatDate(stats.start)} — {formatDate(stats.end)}</p></div>
-          <div><p className="text-xs uppercase tracking-wide text-slate-500">{copy.chart.dataQuality}</p><p className="font-semibold">{data.length.toLocaleString(copy.locale)} {copy.chart.intervals}</p></div>
+          <div>
+            <p className="text-xs uppercase tracking-wide text-slate-500">{copy.chart.dataQuality}</p>
+            <p className="font-semibold">
+              {copy.chart.completenessValue(
+                stats.actualIntervals.toLocaleString(copy.locale),
+                stats.expectedIntervals.toLocaleString(copy.locale),
+                stats.completenessPercent.toLocaleString(copy.locale, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1
+                })
+              )}
+            </p>
+            {(stats.completenessPercent < WARN_COMPLETENESS_PERCENT ||
+              stats.maxGapHours > WARN_CONTIGUOUS_GAP_HOURS) && (
+              <p className="text-xs font-medium text-amber-800">
+                {copy.chart.completenessDetail(
+                  stats.missingIntervals.toLocaleString(copy.locale),
+                  stats.maxGapHours
+                )}
+              </p>
+            )}
+          </div>
         </div>
       )}
     </section>

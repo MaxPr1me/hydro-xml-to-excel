@@ -1,5 +1,6 @@
 import type {
   AnalysisState,
+  BidirectionalFlags,
   IntervalDatum,
   IntervalUnit,
   JurisdictionId,
@@ -23,8 +24,14 @@ import {
   type JurisdictionConfig
 } from './jurisdictions';
 import { formatUnitLabel, getLoadTypePreset, getZeroControlCopy, isScreeningUnit } from './loadRules';
-import { tryComputeDemandStats } from './parse';
-import { convertToKwh } from './units';
+import {
+  computeSeriesCompleteness,
+  hasActiveReverseFlow,
+  hasBidirectionalIndicator,
+  tryComputeDemandStats,
+  WARN_CONTIGUOUS_GAP_HOURS
+} from './parse';
+import { convertToKwh, formatAmps } from './units';
 import { localizeError } from '../content/i18n';
 
 export type ReportLanguage = 'en' | 'fr';
@@ -48,6 +55,7 @@ export interface HistoricalEvidence {
   expectedIntervalCount: number | null;
   missingIntervalCount: number;
   completenessPercent: number | null;
+  maxGapHours: number | null;
   cadenceMinutes: number | null;
   originalUnit: IntervalUnit | null;
   nominalVoltage: number;
@@ -58,6 +66,7 @@ export interface HistoricalEvidence {
   peakTimestamp: Date | null;
   peakTimestampFormatted: string;
   zeroIntervalCount: number;
+  bidirectionalFlags?: BidirectionalFlags;
   dataQualityNotes: string[];
   chartSeries: ChartPoint[];
   peakPoint: ChartPoint | null;
@@ -204,12 +213,17 @@ export function buildHistoricalEvidence(
     const cadenceMinutes = stats?.cadenceMinutes ?? records[0].intervalMinutes;
     const spanMs = Math.max(0, endDate.getTime() - startDate.getTime());
     const coverageDays = Math.round(spanMs / (1000 * 60 * 60 * 24));
-    const expectedIntervalCount =
-      cadenceMinutes > 0 ? Math.max(1, Math.round(spanMs / (cadenceMinutes * 60_000)) + 1) : null;
-    const missingIntervalCount =
-      expectedIntervalCount !== null ? Math.max(0, expectedIntervalCount - records.length) : 0;
-    const completenessPercent =
-      expectedIntervalCount !== null ? Math.min(100, (records.length / expectedIntervalCount) * 100) : null;
+    const completeness =
+      cadenceMinutes > 0
+        ? computeSeriesCompleteness(
+            records.map((r) => r.timestamp),
+            cadenceMinutes
+          )
+        : null;
+    const expectedIntervalCount = completeness ? completeness.expectedIntervals : null;
+    const missingIntervalCount = completeness ? completeness.missingIntervals : 0;
+    const completenessPercent = completeness ? completeness.completenessPercent : null;
+    const maxGapHours = completeness ? completeness.maxGapHours : null;
 
     const nominalVoltage = peakDatum.voltage || fallbackVoltage;
     const maxAmps = peakDatum.amps;
@@ -227,7 +241,67 @@ export function buildHistoricalEvidence(
         : analysis.parseWarning
           ? [analysis.parseWarning]
           : [];
+
+    // Surface bidirectional / DER gross-demand masking notices first so they are never crowded out of PDF Section 8.
+    const derFlags = analysis.bidirectionalFlags;
+    if (derFlags && hasBidirectionalIndicator(derFlags)) {
+      const activeDer = hasActiveReverseFlow(derFlags);
+      if (activeDer) {
+        const triggers: string[] = [];
+        if (derFlags.hasReverseExportStream) {
+          triggers.push(
+            lang === 'fr' ? 'série d’exportation inverse (flowDirection=19)' : 'reverse export stream (flowDirection=19)'
+          );
+        }
+        if (derFlags.hasNegativeNetValues) {
+          triggers.push(lang === 'fr' ? 'relevés nets négatifs' : 'negative net readings');
+        }
+        if (derFlags.isNetLabelledColumn) {
+          triggers.push(lang === 'fr' ? 'colonne nette' : 'net-labelled column');
+        }
+        if (derFlags.highZeroImportRatio) {
+          triggers.push(lang === 'fr' ? 'forte part de relevés nuls (>15 %)' : 'high zero-import share (>15%)');
+        }
+        const peakStr =
+          typeof derFlags.peakReverseExportAmps === 'number' && derFlags.peakReverseExportAmps > 0
+            ? lang === 'fr'
+              ? ` (export max. ${derFlags.peakReverseExportAmps.toFixed(1).replace('.', ',')} A / ${(derFlags.peakReverseExportKw ?? 0).toFixed(2).replace('.', ',')} kW, info - demande importée inchangée)`
+              : ` (peak export ${derFlags.peakReverseExportAmps.toFixed(1)} A / ${(derFlags.peakReverseExportKw ?? 0).toFixed(2)} kW, info only - import demand unchanged)`
+            : '';
+        notes.push(
+          lang === 'fr'
+            ? `Solaire PV / batterie / flux bidirectionnel détecté : ${triggers.join(', ')}${peakStr}.`
+            : `Solar PV / battery / bidirectional flow detected: ${triggers.join(', ')}${peakStr}.`
+        );
+        notes.push(
+          lang === 'fr'
+            ? 'Masquage de demande brute : solaire PV ou batterie peut masquer les pointes; l’importation n’égale pas la demande brute. Confirmer le calibre et les règles de réinjection CCÉ/NEC avec électricien/AC.'
+            : 'Gross-demand masking warning: behind-the-meter solar PV or battery storage may mask peak loads; grid import does not equal gross demand. Confirm sizing & CEC/NEC backfeed rules with electrician/AHJ.'
+        );
+      } else if (derFlags.isNetLabelledColumn) {
+        const col = derFlags.netColumnName ?? 'Net';
+        notes.push(
+          lang === 'fr'
+            ? `Colonne nette (« ${col} ») détectée : confirmer si une installation solaire PV ou batterie fonctionnait (les exportations peuvent être plafonnées à 0 kWh).`
+            : `Net-labelled column ("${col}") detected: confirm whether behind-the-meter solar PV or battery storage operated (exports may be clamped to 0 kWh).`
+        );
+        notes.push(
+          lang === 'fr'
+            ? 'Avis de masquage : en présence de solaire PV ou batterie, l’importation n’égale pas la demande brute. Confirmer le calibre et les règles de réinjection CCÉ/NEC auprès d’un électricien et de l’AC.'
+            : 'Gross-demand masking notice: if solar PV or battery storage is present, grid import does not equal gross building demand. Confirm service/panel sizing and CEC/NEC backfeed rules with electrician/AHJ.'
+        );
+      }
+    }
+
+    let hasCompletenessWarning = false;
+    let hasGapWarning = false;
     rawWarnings.forEach((warning) => {
+      if (warning.includes('Interval data completeness is')) {
+        hasCompletenessWarning = true;
+      }
+      if (warning.includes('contiguous missing gap')) {
+        hasGapWarning = true;
+      }
       if (warning.includes('Only the first') || warning.includes('Only the most recent')) {
         notes.push(
           lang === 'fr'
@@ -239,11 +313,20 @@ export function buildHistoricalEvidence(
       }
     });
 
-    if (missingIntervalCount > 0 && completenessPercent !== null) {
+    if (missingIntervalCount > 0 && completenessPercent !== null && !hasCompletenessWarning) {
       notes.push(
         lang === 'fr'
-          ? `Couverture partielle : ${missingIntervalCount.toLocaleString('fr-CA')} intervalle(s) manquant(s) détecté(s) (complétude de ${completenessPercent.toFixed(2)} %). Vérifiez si des coupures coïncident avec la période de pointe.`
+          ? `Couverture partielle : ${missingIntervalCount.toLocaleString('fr-CA').replace(/[\u00a0\u202f]/g, ' ')} intervalle(s) manquant(s) détecté(s) (complétude de ${completenessPercent.toFixed(2).replace('.', ',')} %). Vérifiez si des coupures coïncident avec la période de pointe.`
           : `Incomplete coverage: ${missingIntervalCount.toLocaleString('en-CA')} missing interval(s) detected (${completenessPercent.toFixed(2)}% completeness). Verify whether gaps coincide with peak-load periods.`
+      );
+    }
+
+    if (maxGapHours !== null && maxGapHours > WARN_CONTIGUOUS_GAP_HOURS && !hasGapWarning) {
+      const gapHours = Math.round(maxGapHours);
+      notes.push(
+        lang === 'fr'
+          ? `Les données intervalle contiennent une coupure continue de ${gapHours} heures. Confirmez auprès de l’AC que cette coupure n’est pas survenue durant la période de pointe saisonnière.`
+          : `Interval data contains a contiguous missing gap of ${gapHours} hours. Confirm with the AHJ that this gap did not occur during peak seasonal load.`
       );
     }
 
@@ -317,6 +400,7 @@ export function buildHistoricalEvidence(
       expectedIntervalCount,
       missingIntervalCount,
       completenessPercent,
+      maxGapHours,
       cadenceMinutes,
       originalUnit,
       nominalVoltage,
@@ -327,6 +411,7 @@ export function buildHistoricalEvidence(
       peakTimestamp: peakDatum.timestamp,
       peakTimestampFormatted: formatIsoDateTimeUtc(peakDatum.timestamp),
       zeroIntervalCount: zeroCount,
+      ...(derFlags ? { bidirectionalFlags: derFlags } : {}),
       dataQualityNotes: notes,
       chartSeries: points,
       peakPoint
@@ -355,6 +440,7 @@ export function buildHistoricalEvidence(
       expectedIntervalCount: null,
       missingIntervalCount: 0,
       completenessPercent: null,
+      maxGapHours: null,
       cadenceMinutes: mp.intervalMinutes,
       originalUnit: 'kWh',
       nominalVoltage: mp.voltage,
@@ -389,6 +475,7 @@ export function buildHistoricalEvidence(
     expectedIntervalCount: null,
     missingIntervalCount: 0,
     completenessPercent: null,
+    maxGapHours: null,
     cadenceMinutes: null,
     originalUnit: null,
     nominalVoltage: fallbackVoltage,
@@ -418,7 +505,7 @@ export function buildEngineeringReportModel(options: {
   const uploadMode: UploadMode = analysis.mode ?? 'flexible';
   const isManual = analysis.source === 'manual' && Boolean(analysis.manualPeak);
   const baseline = isManual && analysis.manualPeak
-    ? Number(analysis.manualPeak.amps.toFixed(1))
+    ? analysis.manualPeak.amps
     : provenDemandAmps(analysis.data);
 
   const summary = computePanelSummary(inputs, baseline);
@@ -447,14 +534,14 @@ export function buildEngineeringReportModel(options: {
   const baseObservedAmps = firstExisting ? effectiveLoadAmps(firstExisting) : baseline;
   const adjFactor = summary.effectiveAdjustmentPercent;
   const rawAdjustedBaseAmps = baseObservedAmps * (adjFactor / 100);
-  // Mirror calculateVerdict's Math.max(adjustedExisting, baseline) floor so table rows always sum to totalAugmentedAmps.
+  // Mirror computePanelSummary's Math.max(adjustedExisting, baseline) floor so table rows always sum to totalAugmentedAmps.
   const floorDeltaAmps = Math.max(0, summary.evaluatedExistingAmps - summary.adjustedExistingAmps);
   const adjustedBaseAmps = rawAdjustedBaseAmps + floorDeltaAmps;
   const floorNote =
-    floorDeltaAmps > 0.01
+    summary.demandFloorApplied
       ? lang === 'fr'
-        ? ` (plancher au pic observé ${baseline.toFixed(1)} A)`
-        : ` (floored at observed peak ${baseline.toFixed(1)} A)`
+        ? ` (plancher au pic observé ${formatAmps(baseline)} A)`
+        : ` (floored at observed peak ${formatAmps(baseline)} A)`
       : '';
 
   loadRows.push({
@@ -466,11 +553,11 @@ export function buildEngineeringReportModel(options: {
     effectiveKw: (adjustedBaseAmps * inputs.voltage) / 1000,
     notes: isManual
       ? lang === 'fr'
-        ? `Pointe manuelle ${baseObservedAmps.toFixed(1)} A × ${adjFactor} % (non vérifiée)${floorNote}`
-        : `Manual peak ${baseObservedAmps.toFixed(1)} A × ${adjFactor}% (unverified)${floorNote}`
+        ? `Pointe manuelle ${formatAmps(baseObservedAmps)} A × ${adjFactor} % (non vérifiée)${floorNote}`
+        : `Manual peak ${formatAmps(baseObservedAmps)} A × ${adjFactor}% (unverified)${floorNote}`
       : lang === 'fr'
-        ? `Max. observé ${baseObservedAmps.toFixed(1)} A × ${adjFactor} %${floorNote}`
-        : `Observed max ${baseObservedAmps.toFixed(1)} A × ${adjFactor}%${floorNote}`
+        ? `Max. observé ${formatAmps(baseObservedAmps)} A × ${adjFactor} %${floorNote}`
+        : `Observed max ${formatAmps(baseObservedAmps)} A × ${adjFactor}%${floorNote}`
   });
 
   // Any additional user-entered existing loads beyond the primary 12-month peak entry.
@@ -533,7 +620,7 @@ export function buildEngineeringReportModel(options: {
         : lang === 'fr'
           ? 'Gestion de charge / verrouillage -> 0 A'
           : 'Load managed / interlocked -> 0 A';
-      const nameplateStr = `${Math.abs(baseAmps).toFixed(1)} A`;
+      const nameplateStr = `${formatAmps(Math.abs(baseAmps))} A`;
       noteText = `${nameplateStr} · ${rulePart}`;
     } else if (usedScreening && load.inputUnit && load.inputValue !== undefined) {
       const uLabel = formatUnitLabel(load.inputUnit, lang);
@@ -566,7 +653,9 @@ export function buildEngineeringReportModel(options: {
     });
   });
 
-  const conclusionRequiresAttention = summary.verdict.status === 'Upgrade' || isManual;
+  const derFlags = analysis.bidirectionalFlags;
+  const hasDerWarning = evidence.hasIntervalData && hasBidirectionalIndicator(derFlags);
+  const conclusionRequiresAttention = summary.verdict.status === 'Upgrade' || isManual || hasDerWarning;
 
   let conclusionHeadline: string;
   let conclusionDetail: string;
@@ -586,8 +675,8 @@ export function buildEngineeringReportModel(options: {
         : 'EXCEEDS EVALUATED CAPACITY — Upgrade or load management required';
     conclusionDetail =
       lang === 'fr'
-        ? `La demande augmentée calculée (${summary.totalAugmentedAmps.toFixed(1)} A) dépasse la capacité de service évaluée (${summary.effectiveCapacityAmps.toFixed(1)} A) de ${Math.abs(summary.availableMarginAmps).toFixed(1)} A. Une mise à niveau du service, une gestion de charge (EVEMS/délester) ou une révision de conception doit être évaluée.`
-        : `Calculated augmented demand (${summary.totalAugmentedAmps.toFixed(1)} A) exceeds evaluated service capacity (${summary.effectiveCapacityAmps.toFixed(1)} A) by ${Math.abs(summary.availableMarginAmps).toFixed(1)} A. A service upgrade, load management strategy, or revised load design should be evaluated.`;
+        ? `La demande augmentée calculée (${formatAmps(summary.totalAugmentedAmps)} A) dépasse la capacité de service évaluée (${formatAmps(summary.effectiveCapacityAmps)} A) de ${formatAmps(Math.abs(summary.availableMarginAmps))} A. Une mise à niveau du service, une gestion de charge (EVEMS/délester) ou une révision de conception doit être évaluée.`
+        : `Calculated augmented demand (${formatAmps(summary.totalAugmentedAmps)} A) exceeds evaluated service capacity (${formatAmps(summary.effectiveCapacityAmps)} A) by ${formatAmps(Math.abs(summary.availableMarginAmps))} A. A service upgrade, load management strategy, or revised load design should be evaluated.`;
   } else if (isManual) {
     conclusionHeadline =
       lang === 'fr'
@@ -595,8 +684,8 @@ export function buildEngineeringReportModel(options: {
         : 'PROVISIONAL — Within evaluated capacity (manual peak unverified)';
     conclusionDetail =
       lang === 'fr'
-        ? `Selon la pointe saisie manuellement, la demande augmentée (${summary.totalAugmentedAmps.toFixed(1)} A) reste dans la capacité évaluée (${summary.effectiveCapacityAmps.toFixed(1)} A; marge de ${summary.availableMarginAmps.toFixed(1)} A). Ce résultat ne constitue pas une attestation de conformité : fournir la preuve de 12 mois de données et faire vérifier par l’AC.`
-        : `Based on a manually entered peak, augmented demand (${summary.totalAugmentedAmps.toFixed(1)} A) is within evaluated capacity (${summary.effectiveCapacityAmps.toFixed(1)} A; margin ${summary.availableMarginAmps.toFixed(1)} A). This does not constitute regulatory compliance: attach 12-month metering proof and confirm with the AHJ.`;
+        ? `Selon la pointe saisie manuellement, la demande augmentée (${formatAmps(summary.totalAugmentedAmps)} A) reste dans la capacité évaluée (${formatAmps(summary.effectiveCapacityAmps)} A; marge de ${formatAmps(summary.availableMarginAmps)} A). Ce résultat ne constitue pas une attestation de conformité : fournir la preuve de 12 mois de données et faire vérifier par l’AC.`
+        : `Based on a manually entered peak, augmented demand (${formatAmps(summary.totalAugmentedAmps)} A) is within evaluated capacity (${formatAmps(summary.effectiveCapacityAmps)} A; margin ${formatAmps(summary.availableMarginAmps)} A). This does not constitute regulatory compliance: attach 12-month metering proof and confirm with the AHJ.`;
   } else {
     conclusionHeadline =
       lang === 'fr'
@@ -604,8 +693,8 @@ export function buildEngineeringReportModel(options: {
         : 'WITHIN EVALUATED CAPACITY — Subject to field & AHJ verification';
     conclusionDetail =
       lang === 'fr'
-        ? `La demande augmentée calculée (${summary.totalAugmentedAmps.toFixed(1)} A) est inférieure à la capacité de service évaluée (${summary.effectiveCapacityAmps.toFixed(1)} A), avec une marge calculée de ${summary.availableMarginAmps.toFixed(1)} A (${summary.utilizationPercent.toFixed(1)} %). Ce calcul ne certifie pas à lui seul la conformité réglementaire ni l’absence de mise à niveau; vérifier les conducteurs, l’équipement et l’approbation de l’AC.`
-        : `Calculated augmented demand (${summary.totalAugmentedAmps.toFixed(1)} A) is within evaluated service capacity (${summary.effectiveCapacityAmps.toFixed(1)} A), leaving ${summary.availableMarginAmps.toFixed(1)} A calculated margin (${summary.utilizationPercent.toFixed(1)}% utilization). This sheet alone does not declare regulatory compliance or eliminate service upgrade requirements; verify conductors, equipment ratings, and AHJ acceptance.`;
+        ? `La demande augmentée calculée (${formatAmps(summary.totalAugmentedAmps)} A) est inférieure à la capacité de service évaluée (${formatAmps(summary.effectiveCapacityAmps)} A), avec une marge calculée de ${formatAmps(summary.availableMarginAmps)} A (${summary.utilizationPercent.toFixed(1)} %). Ce calcul ne certifie pas à lui seul la conformité réglementaire ni l’absence de mise à niveau; vérifier les conducteurs, l’équipement et l’approbation de l’AC.`
+        : `Calculated augmented demand (${formatAmps(summary.totalAugmentedAmps)} A) is within evaluated service capacity (${formatAmps(summary.effectiveCapacityAmps)} A), leaving ${formatAmps(summary.availableMarginAmps)} A calculated margin (${summary.utilizationPercent.toFixed(1)}% utilization). This sheet alone does not declare regulatory compliance or eliminate service upgrade requirements; verify conductors, equipment ratings, and AHJ acceptance.`;
   }
 
   const verificationItems = jurisdiction.verificationChecklist.map((item) => item[lang]);
@@ -644,6 +733,28 @@ export function buildEngineeringReportModel(options: {
         : `User-modified assumptions applied: adjustment ${summary.effectiveAdjustmentPercent}% (default ${defAdj}%), breaker loading ${summary.effectiveBreakerPercent}% (default ${defBreaker}%). Confirm deviations with the AHJ.`
     );
   }
+  if (hasDerWarning && derFlags) {
+    if (hasActiveReverseFlow(derFlags)) {
+      const peakPart =
+        typeof derFlags.peakReverseExportAmps === 'number' && derFlags.peakReverseExportAmps > 0
+          ? lang === 'fr'
+            ? ` (export max. ${derFlags.peakReverseExportAmps.toFixed(1).replace('.', ',')} A, info)`
+            : ` (peak export ${derFlags.peakReverseExportAmps.toFixed(1)} A, info only)`
+          : '';
+      verificationItems.unshift(
+        lang === 'fr'
+          ? `Solaire PV / batterie / flux bidirectionnel détecté${peakPart} : l’importation n’égale pas la demande brute et peut masquer les pointes; valider demande brute et réinjection CCÉ/NEC avec électricien/AC.`
+          : `Solar PV / battery / bidirectional flow detected${peakPart}: grid import does not equal gross building demand and may mask peaks; verify gross load & CEC/NEC backfeed rules with electrician/AHJ.`
+      );
+    } else if (derFlags.isNetLabelledColumn) {
+      const col = derFlags.netColumnName ?? 'Net';
+      verificationItems.unshift(
+        lang === 'fr'
+          ? `Colonne nette (« ${col} ») détectée : confirmer si solaire PV ou batterie a masqué les pointes; l’importation n’égale pas la demande brute - valider calibre et réinjection CCÉ/NEC avec électricien/AC.`
+          : `Net-labelled column ("${col}") detected: confirm whether solar PV or battery storage masked peak loads; grid import does not equal gross demand - verify sizing & CEC/NEC backfeed rules with AHJ.`
+      );
+    }
+  }
 
   const autoDescription = activeProposedLoads.length
     ? activeProposedLoads
@@ -653,11 +764,11 @@ export function buildEngineeringReportModel(options: {
             (l.loadType ? getLoadTypePreset(l.loadType).defaultName[lang] : lang === 'fr' ? 'Charge' : 'Load');
           if (l.loadManagedZero) {
             return lang === 'fr'
-              ? `${label} (${Math.abs(l.amps).toFixed(1)} A, contrôlée/verrouillée -> 0 A)`
-              : `${label} (${Math.abs(l.amps).toFixed(1)} A, controlled/interlocked -> 0 A)`;
+              ? `${label} (${formatAmps(Math.abs(l.amps))} A, contrôlée/verrouillée -> 0 A)`
+              : `${label} (${formatAmps(Math.abs(l.amps))} A, controlled/interlocked -> 0 A)`;
           }
           const eff = effectiveLoadAmps(l);
-          return `${label} (${eff >= 0 ? '' : '-'}${Math.abs(eff).toFixed(1)} A)`;
+          return `${label} (${eff >= 0 ? '' : '-'}${formatAmps(Math.abs(eff))} A)`;
         })
         .join(', ')
     : '';

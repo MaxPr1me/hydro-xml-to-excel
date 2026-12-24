@@ -15,6 +15,8 @@ describe('localizeError', () => {
     assert.strictEqual(localizeError(en.messages.xmlAmbiguousStreams, 'fr'), fr.messages.xmlAmbiguousStreams);
     assert.strictEqual(localizeError(en.messages.xmlMicroKwhAdjusted, 'fr'), fr.messages.xmlMicroKwhAdjusted);
     assert.strictEqual(localizeError(en.messages.xmlMixedDurations, 'fr'), fr.messages.xmlMixedDurations);
+    assert.strictEqual(localizeError(en.messages.smocGaps, 'fr'), fr.messages.smocGaps);
+    assert.strictEqual(localizeError(en.messages.irregularIntervals, 'fr'), fr.messages.irregularIntervals);
   });
 
   it('translates dynamic messages while keeping their values', () => {
@@ -65,6 +67,41 @@ describe('localizeError', () => {
         'fr'
       ),
       fr.messages.xmlMultipleStreams('2')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Mixed interval cadences detected across the series (both 15-minute and 60-minute intervals). Upload a file with a single consistent cadence.',
+        'fr'
+      ),
+      fr.messages.mixedCadence('15', '60')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Interval data is too incomplete for analysis (0.6% complete: 51 of 8,761 expected intervals; at least 90% is required).',
+        'fr'
+      ),
+      fr.messages.insufficientCompleteness('0.6', '51', '8,761', '90')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Interval data has a contiguous missing gap of 30.0 days (maximum allowed is 14 days). Continuous 12-month coverage is required to establish demonstrated peak demand.',
+        'fr'
+      ),
+      fr.messages.excessiveContiguousGap('30.0', '14')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Interval data completeness is 95.0% (438 missing of 8,761 expected intervals). Confirm that missing readings do not coincide with peak demand.',
+        'fr'
+      ),
+      fr.messages.completenessWarning('95.0', '438', '8,761')
+    );
+    assert.strictEqual(
+      localizeError(
+        'Interval data contains a contiguous missing gap of 72 hours. Confirm with the AHJ that this gap did not occur during peak seasonal load.',
+        'fr'
+      ),
+      fr.messages.contiguousGapWarning('72')
     );
   });
 

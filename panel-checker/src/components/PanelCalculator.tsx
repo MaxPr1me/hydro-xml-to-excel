@@ -8,6 +8,7 @@ import {
   provenDemandAmps,
   type PanelCalculationSummary
 } from '../lib/calc';
+import { formatAmps } from '../lib/units';
 import {
   getJurisdiction,
   isUsingDefaultAssumptions,
@@ -28,6 +29,7 @@ import {
   LOAD_TYPE_PRESETS,
   parseLoadValueText
 } from '../lib/loadRules';
+import { tryComputeDemandStats, WARN_COMPLETENESS_PERCENT, WARN_CONTIGUOUS_GAP_HOURS } from '../lib/parse';
 import {
   AnalysisState,
   JurisdictionId,
@@ -86,9 +88,18 @@ export default function PanelCalculator({
   const prevJurisdictionRef = useRef<JurisdictionId>(jurisdictionId);
 
   const manualMode = analysis.source === 'manual' && !!analysis.manualPeak;
+  const intervalStats = useMemo(
+    () => (!manualMode && analysis.data.length ? tryComputeDemandStats(analysis.data) : null),
+    [analysis.data, manualMode]
+  );
+  const hasCompletenessCaution = Boolean(
+    intervalStats &&
+      (intervalStats.completenessPercent < WARN_COMPLETENESS_PERCENT ||
+        intervalStats.maxGapHours > WARN_CONTIGUOUS_GAP_HOURS)
+  );
   const baseline = useMemo(() => {
     if (manualMode && analysis.manualPeak) {
-      return Number(analysis.manualPeak.amps.toFixed(1));
+      return analysis.manualPeak.amps;
     }
     return provenDemandAmps(analysis.data);
   }, [analysis, manualMode]);
@@ -343,6 +354,28 @@ export default function PanelCalculator({
         </div>
       </header>
 
+      {hasCompletenessCaution && intervalStats && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <span className="font-semibold">{copy.chart.dataQuality}{copy.colon}</span>
+          {copy.chart.completenessValue(
+            intervalStats.actualIntervals.toLocaleString(copy.locale),
+            intervalStats.expectedIntervals.toLocaleString(copy.locale),
+            intervalStats.completenessPercent.toLocaleString(copy.locale, {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1
+            })
+          )}
+          {' — '}
+          {copy.chart.completenessDetail(
+            intervalStats.missingIntervals.toLocaleString(copy.locale),
+            intervalStats.maxGapHours
+          )}
+        </div>
+      )}
+
       {reassessedBanner && (
         <div
           role="status"
@@ -493,9 +526,13 @@ export default function PanelCalculator({
             </div>
           }
           footerText={
-            inputs.existingAdjustmentEnabled
-              ? `${copy.calculator.diversifiedTotal}${copy.colon}${totalExisting.toFixed(1)} A (${copy.calculator.adjustedTo} ${adjustedExisting.toFixed(1)} A)`
-              : `${copy.calculator.diversifiedTotal}${copy.colon}${totalExisting.toFixed(1)} A`
+            summary.demandFloorApplied
+              ? inputs.existingAdjustmentEnabled
+                ? `${copy.calculator.diversifiedTotal}${copy.colon}${formatAmps(totalExisting)} A (${copy.calculator.adjustedTo} ${formatAmps(adjustedExisting)} A · ${copy.calculator.flooredAtPeak(formatAmps(summary.evaluatedExistingAmps))})`
+                : `${copy.calculator.diversifiedTotal}${copy.colon}${formatAmps(totalExisting)} A (${copy.calculator.flooredAtPeak(formatAmps(summary.evaluatedExistingAmps))})`
+              : inputs.existingAdjustmentEnabled
+                ? `${copy.calculator.diversifiedTotal}${copy.colon}${formatAmps(totalExisting)} A (${copy.calculator.adjustedTo} ${formatAmps(adjustedExisting)} A)`
+                : `${copy.calculator.diversifiedTotal}${copy.colon}${formatAmps(totalExisting)} A`
           }
         />
 
@@ -514,13 +551,13 @@ export default function PanelCalculator({
 
       <div className="space-y-1.5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
         <p className="font-semibold">{copy.calculator.availableMargin}</p>
-        <p className="text-2xl font-bold text-slate-900">{verdict.availableMargin.toFixed(1)} A</p>
+        <p className="text-2xl font-bold text-slate-900">{formatAmps(verdict.availableMargin)} A</p>
         <p>{translateError(verdict.message)}</p>
         <p className="text-xs text-slate-600">{copy.calculator.nonComplianceNote}</p>
         <p className="pt-1 text-slate-600">
           {copy.calculator.effectiveCapacity}{copy.colon}
           {copy.calculator.capacityDetail(
-            effectiveBreaker.toFixed(1),
+            formatAmps(effectiveBreaker),
             limitingBreaker,
             summary.effectiveBreakerPercent
           )}
@@ -529,11 +566,15 @@ export default function PanelCalculator({
           {jurisdiction.terminology.existingDemandLabel[lang]}{' '}
           {inputs.existingAdjustmentEnabled ? copy.calculator.afterAdjustment : copy.calculator.entered}
           {copy.colon}
-          {summary.evaluatedExistingAmps.toFixed(1)} A · {copy.calculator.additions}
+          {formatAmps(summary.evaluatedExistingAmps)} A
+          {summary.demandFloorApplied
+            ? ` (${copy.calculator.flooredAtPeak(formatAmps(summary.baselineDemandAmps))})`
+            : ''}{' '}
+          · {copy.calculator.additions}
           {copy.colon}
-          {totalNew.toFixed(1)} A · {jurisdiction.terminology.augmentedLoadLabel[lang]}
+          {formatAmps(totalNew)} A · {jurisdiction.terminology.augmentedLoadLabel[lang]}
           {copy.colon}
-          {summary.totalAugmentedAmps.toFixed(1)} A ({summary.totalAugmentedKw.toFixed(2)} kW).
+          {formatAmps(summary.totalAugmentedAmps)} A ({summary.totalAugmentedKw.toFixed(2)} kW).
         </p>
       </div>
     </section>
@@ -709,6 +750,7 @@ function LoadList({
       <div className="space-y-3">
         {items.map((item, index) => {
           if (!showAdvancedFields) {
+            const isLockedBaseline = Boolean(lockFirst && index === 0);
             return (
               <div key={item.id} className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
                 <div className="grid gap-2 sm:grid-cols-[1fr,104px,72px] sm:items-center">
@@ -724,10 +766,21 @@ function LoadList({
                       type="number"
                       min={0}
                       step="0.1"
+                      readOnly={isLockedBaseline}
+                      title={
+                        isLockedBaseline
+                          ? `${formatAmps(item.amps, 2)} A — ${copy.calculator.baselineLockedHint}`
+                          : undefined
+                      }
                       aria-label={copy.calculator.loadAmpsLabel}
-                      className="w-full min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-right"
-                      value={draftValues[item.id] ?? item.amps.toString()}
+                      className={`w-full min-w-0 rounded-lg border border-slate-200 px-2.5 py-2 text-right ${
+                        isLockedBaseline ? 'bg-slate-50 text-slate-600' : ''
+                      }`}
+                      value={isLockedBaseline ? formatAmps(item.amps) : (draftValues[item.id] ?? item.amps.toString())}
                       onChange={(event) => {
+                        if (isLockedBaseline) {
+                          return;
+                        }
                         const value = event.target.value;
                         setDraftValues((prev) => ({ ...prev, [item.id]: value }));
                         if (value === '') {
@@ -744,9 +797,9 @@ function LoadList({
                   </div>
                   <button
                     type="button"
-                    className={`text-xs font-medium text-rose-600 hover:underline ${lockFirst && index === 0 ? 'pointer-events-none opacity-20' : ''}`}
+                    className={`text-xs font-medium text-rose-600 hover:underline ${isLockedBaseline ? 'pointer-events-none opacity-20' : ''}`}
                     onClick={() => onRemove(item.id)}
-                    disabled={lockFirst && index === 0}
+                    disabled={isLockedBaseline}
                   >
                     {copy.calculator.remove}
                   </button>
@@ -946,8 +999,8 @@ function LoadList({
                       }`}
                     >
                       {isScreeningUnit(unit)
-                        ? copy.calculator.screeningAmpsHint(signedConvertedAmps.toFixed(1))
-                        : copy.calculator.convertedAmpsHint(signedConvertedAmps.toFixed(1), voltage)}
+                        ? copy.calculator.screeningAmpsHint(formatAmps(signedConvertedAmps))
+                        : copy.calculator.convertedAmpsHint(formatAmps(signedConvertedAmps), voltage)}
                     </p>
                   )}
                   {isBlank && (
@@ -1033,7 +1086,7 @@ function LoadList({
                       ? `${copy.calculator.effectiveContribution}${copy.colon}${copy.calculator.zeroManagedBadge}`
                       : isBlank
                         ? copy.calculator.enterValueBadge
-                        : `${copy.calculator.effectiveContribution}${copy.colon}${effAmps.toFixed(1)} A`}
+                        : `${copy.calculator.effectiveContribution}${copy.colon}${formatAmps(effAmps)} A`}
                   </span>
                 </div>
                 <p className="leading-relaxed text-slate-500">{preset.ruleGuidance[lang]}</p>
@@ -1049,7 +1102,7 @@ function LoadList({
       </div>
 
       <p className="text-xs uppercase tracking-wide text-slate-500">
-        {footerText ?? `${copy.calculator.diversifiedTotal}${copy.colon}${total.toFixed(1)} A`}
+        {footerText ?? `${copy.calculator.diversifiedTotal}${copy.colon}${formatAmps(total)} A`}
       </p>
     </div>
   );

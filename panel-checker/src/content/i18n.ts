@@ -4,6 +4,13 @@ export type Language = 'en' | 'fr';
 
 type Copy = typeof en;
 
+const formatFrInt = (raw: string) => {
+  const num = Number(raw.replace(/,/g, ''));
+  return Number.isFinite(num) ? num.toLocaleString('fr-CA').replace(/[\u00a0\u202f]/g, ' ') : raw;
+};
+
+const formatFrDecimal = (raw: string) => raw.replace('.', ',');
+
 export const en = {
   locale: 'en-CA',
   colon: ': ',
@@ -87,7 +94,27 @@ export const en = {
     smocBanner:
       'NS Power SMOC mode: intervals come from Interval Period End Timestamp Local, and amperage uses the maximum of Max A(a) and Max A(c).',
     manualBanner:
-      'Strong disclaimer: No interval data was uploaded. Peak amperage is derived from user-entered kWh and is unverified.'
+      'Strong disclaimer: No interval data was uploaded. Peak amperage is derived from user-entered kWh and is unverified.',
+    derActiveTitle: 'Warning: Solar PV, battery storage, or bidirectional power flow detected',
+    derNetColumnTitle: 'Notice: Net-labelled consumption column detected — verify solar PV or battery storage',
+    derActiveSummary:
+      'Active reverse export or negative net electricity readings were found in this file. Behind-the-meter solar PV, battery storage, or bidirectional inverter/V2G systems may have masked peak building loads during the metering period.',
+    derNetColumnSummary: (columnName: string) =>
+      `The mapped value column (“${columnName}”) is labelled as net consumption. Even without negative readings, utility net exports may clamp exports to 0 kWh or reflect behind-the-meter solar PV or battery storage that masked peak building loads.`,
+    derGrossDemandNote:
+      'Grid-import and net-exchange meter data does not equal gross building demand and cannot reconstruct peak household load when solar generation is absent (night, clouds, winter) or a battery is depleted/offline.',
+    derConfirmAhjNote:
+      'Confirm actual gross building demand, service/panel sizing, and applicable CEC/NEC backfeed and interconnection rules with a qualified electrician and the Authority Having Jurisdiction (AHJ).',
+    derPeakExportInfo: (amps: string, kw: string) =>
+      `Peak reverse export observed: ${amps} A (${kw} kW) — informational only; demonstrated import demand calculation was not modified.`,
+    derFlagReverseStream: (count: string) =>
+      `Green Button reverse export stream (flowDirection=19) with ${count} positive export intervals`,
+    derFlagNegativeNet: (count: string) =>
+      `Negative net-exchange readings detected in ${count} intervals`,
+    derFlagNetColumn: (columnName: string) =>
+      `Value column labelled as net consumption (“${columnName}”)`,
+    derFlagHighZeroImport: (pct: string) =>
+      `${pct}% of imported intervals recorded exactly 0 alongside export indicators (consistent with behind-the-meter offset)`
   },
   crash: {
     title: 'Something went wrong',
@@ -106,6 +133,12 @@ export const en = {
     coverage: 'Coverage',
     dataQuality: 'Data quality',
     intervals: 'intervals',
+    completenessValue: (actual: string, expected: string, pct: string) =>
+      `${actual} / ${expected} intervals (${pct}%)`,
+    completenessDetail: (missing: string, maxGapHours: number | null) =>
+      maxGapHours !== null && maxGapHours >= 1
+        ? `${missing} missing · max gap ${Math.round(maxGapHours)} h`
+        : `${missing} missing`,
     unableExport: 'Unable to export the demand profile.',
     peakMarker: 'Peak'
   },
@@ -128,6 +161,8 @@ export const en = {
       'Ontario and BC use a 125% adjustment factor when using hourly (60-minute) kWh data.',
     diversifiedTotal: 'Diversified total',
     adjustedTo: 'adjusted to',
+    flooredAtPeak: (peakAmps: string) => `floored at ${peakAmps} A observed peak`,
+    baselineLockedHint: 'Locked to the measured peak demand from your data.',
     addLoad: 'Add load',
     loadTypeLabel: 'Load type',
     sizingGuideLabel: 'Sizing guide & reference table',
@@ -226,6 +261,12 @@ export const en = {
     manualAmps: 'Manual amps',
     noLoads: 'No proposed loads were added to this scenario.',
     loadFallback: 'Load',
+    peakReverseExport: 'Peak reverse export (info)',
+    peakReverseExportNote: 'Informational only — import demand calculation unchanged',
+    derDisclaimerActive:
+      'Solar PV / battery / bidirectional flow warning: behind-the-meter generation or storage may have masked peak building loads. Grid-import data does not equal gross building demand — confirm service/panel sizing and CEC/NEC backfeed rules with an electrician and the AHJ.',
+    derDisclaimerNetColumn:
+      'Net-labelled data notice: confirm whether behind-the-meter solar PV or battery storage operated during this period. Grid-import data does not equal gross building demand — verify service/panel sizing and CEC/NEC backfeed rules with an electrician and the AHJ.',
     toolDisclaimer: 'Screening tool only — always confirm against code and utility requirements.',
     manualDisclaimer: 'Manual entry disclaimer: No interval data was uploaded. Provide source kWh documentation.'
   },
@@ -267,11 +308,11 @@ export const en = {
     noIntervalEndColumn: 'Could not find an "Interval Period End Timestamp" column.',
     noMaxAColumns: 'Expected Max A(a) or Max A(c) columns to derive amperage.',
     smocGaps:
-      'Detected gaps larger than the expected cadence in the NS Power SMOC data. Fill or explain missing intervals before retrying.',
+      'Detected off-grid timestamps that do not align with the expected cadence in the NS Power SMOC data. Check for irregular intervals or clock drift before retrying.',
     needRowsForCadence: 'Need at least a few rows with valid timestamps to understand the cadence.',
     cadenceUncomputable: 'Unable to compute cadence from the first rows. Check for duplicate or missing timestamps.',
     irregularIntervals:
-      'Intervals appear irregular within the first few dozen rows. Check for missing readings or gaps.',
+      'Intervals appear irregular across the series (timestamps do not align with the detected cadence). Check for mixed cadences, clock drift, or malformed timestamps.',
     noRowsAfterParse: 'No rows remained after parsing.',
     needContinuousYear: 'Upload at least one continuous year of interval data.',
     noRecentData: 'No recent data points were found in the last year.',
@@ -316,7 +357,17 @@ export const en = {
     xmlDuplicateResolved: (count: string) =>
       `Resolved ${count} ${count === '1' ? 'duplicate timestamp' : 'duplicate timestamps'} with conflicting values by keeping the highest reading.`,
     xmlMultipleStreams: (count: string) =>
-      `Multiple eligible electricity streams (${count}) were found in this Green Button XML; the most complete stream was selected automatically.`
+      `Multiple eligible electricity streams (${count}) were found in this Green Button XML; the most complete stream was selected automatically.`,
+    mixedCadence: (smaller: string, larger: string) =>
+      `Mixed interval cadences detected across the series (both ${smaller}-minute and ${larger}-minute intervals). Upload a file with a single consistent cadence.`,
+    insufficientCompleteness: (pct: string, actual: string, expected: string, minPct: string) =>
+      `Interval data is too incomplete for analysis (${pct}% complete: ${actual} of ${expected} expected intervals; at least ${minPct}% is required).`,
+    excessiveContiguousGap: (gapDays: string, maxDays: string) =>
+      `Interval data has a contiguous missing gap of ${gapDays} days (maximum allowed is ${maxDays} days). Continuous 12-month coverage is required to establish demonstrated peak demand.`,
+    completenessWarning: (pct: string, missing: string, expected: string) =>
+      `Interval data completeness is ${pct}% (${missing} missing of ${expected} expected intervals). Confirm that missing readings do not coincide with peak demand.`,
+    contiguousGapWarning: (gapHours: string) =>
+      `Interval data contains a contiguous missing gap of ${gapHours} hours. Confirm with the AHJ that this gap did not occur during peak seasonal load.`
   }
 };
 
@@ -403,7 +454,27 @@ export const fr: Copy = {
     smocBanner:
       'Mode SMOC de NS Power : les intervalles proviennent de Interval Period End Timestamp Local et l’ampérage utilise le maximum de Max A(a) et Max A(c).',
     manualBanner:
-      'Avertissement important : aucune donnée intervalle n’a été téléversée. L’ampérage de pointe provient d’un kWh saisi par l’utilisateur et n’est pas vérifié.'
+      'Avertissement important : aucune donnée intervalle n’a été téléversée. L’ampérage de pointe provient d’un kWh saisi par l’utilisateur et n’est pas vérifié.',
+    derActiveTitle: 'Avertissement : solaire PV, stockage sur batterie ou flux bidirectionnel détecté',
+    derNetColumnTitle: 'Avis : colonne de consommation nette détectée — vérifier la présence de solaire PV ou de batterie',
+    derActiveSummary:
+      'Des exportations inverses actives ou des relevés nets négatifs ont été détectés dans ce fichier. Une production solaire PV, une batterie ou un onduleur bidirectionnel/V2G derrière le compteur a pu masquer les pointes de charge du bâtiment durant la période mesurée.',
+    derNetColumnSummary: (columnName: string) =>
+      `La colonne de valeur associée (« ${columnName} ») est libellée comme consommation nette. Même sans valeurs négatives, les exportations nettes peuvent plafonner la réinjection à 0 kWh ou refléter une production solaire PV ou une batterie ayant masqué les pointes du bâtiment.`,
+    derGrossDemandNote:
+      'Les données d’importation ou d’échange net du compteur ne correspondent pas à la demande brute du bâtiment et ne permettent pas de reconstituer la pointe réelle sans solaire (nuit, nuages, hiver) ou lorsque la batterie est déchargée/hors ligne.',
+    derConfirmAhjNote:
+      'Confirmez la demande brute réelle, le dimensionnement du branchement/panneau et les règles de réinjection et d’interconnexion du CCÉ/NEC applicables auprès d’un électricien qualifié et de l’autorité compétente (AC).',
+    derPeakExportInfo: (amps: string, kw: string) =>
+      `Exportation inverse maximale observée : ${amps} A (${kw} kW) — à titre informatif seulement; le calcul de la demande importée démontrée n’a pas été modifié.`,
+    derFlagReverseStream: (count: string) =>
+      `Série d’exportation inverse Green Button (flowDirection=19) comptant ${count} intervalles d’exportation positifs`,
+    derFlagNegativeNet: (count: string) =>
+      `Relevés d’échange net négatifs détectés dans ${count} intervalles`,
+    derFlagNetColumn: (columnName: string) =>
+      `Colonne de mesure libellée comme consommation nette (« ${columnName} »)`,
+    derFlagHighZeroImport: (pct: string) =>
+      `${pct} % des intervalles importés enregistrent exactement 0 avec des indicateurs d’exportation (cohérent avec une compensation derrière le compteur)`
   },
   crash: {
     title: 'Un problème est survenu',
@@ -422,6 +493,12 @@ export const fr: Copy = {
     coverage: 'Couverture',
     dataQuality: 'Qualité des données',
     intervals: 'intervalles',
+    completenessValue: (actual: string, expected: string, pct: string) =>
+      `${actual} / ${expected} intervalles (${pct} %)`,
+    completenessDetail: (missing: string, maxGapHours: number | null) =>
+      maxGapHours !== null && maxGapHours >= 1
+        ? `${missing} manquants · écart max. ${Math.round(maxGapHours)} h`
+        : `${missing} manquants`,
     unableExport: 'Impossible d’exporter le profil de demande.',
     peakMarker: 'Pointe'
   },
@@ -444,6 +521,8 @@ export const fr: Copy = {
       'L’Ontario et la Colombie-Britannique utilisent un facteur d’ajustement de 125 % avec des données horaires (60 minutes) en kWh.',
     diversifiedTotal: 'Total diversifié',
     adjustedTo: 'ajusté à',
+    flooredAtPeak: (peakAmps: string) => `plancher à la pointe observée de ${peakAmps} A`,
+    baselineLockedHint: 'Verrouillé sur la pointe mesurée provenant de vos données.',
     addLoad: 'Ajouter une charge',
     loadTypeLabel: 'Type de charge',
     sizingGuideLabel: 'Guide de dimensionnement et tableau de référence',
@@ -542,6 +621,12 @@ export const fr: Copy = {
     manualAmps: 'Ampères manuels',
     noLoads: 'Aucune charge proposée n’a été ajoutée à ce scénario.',
     loadFallback: 'Charge',
+    peakReverseExport: 'Exportation inverse max. (info)',
+    peakReverseExportNote: 'À titre informatif seulement — calcul de la demande importée inchangé',
+    derDisclaimerActive:
+      'Avertissement solaire PV / batterie / flux bidirectionnel : la production ou le stockage derrière le compteur a pu masquer les pointes du bâtiment. Les données d’importation ne correspondent pas à la demande brute — confirmez le dimensionnement et les règles de réinjection CCÉ/NEC auprès d’un électricien et de l’AC.',
+    derDisclaimerNetColumn:
+      'Avis colonne nette : confirmez si une installation solaire PV ou une batterie fonctionnait durant cette période. Les données d’importation ne correspondent pas à la demande brute — vérifiez le dimensionnement et les règles de réinjection CCÉ/NEC auprès d’un électricien et de l’AC.',
     toolDisclaimer: 'Outil de présélection seulement — validez toujours selon le code et les exigences du service public.',
     manualDisclaimer: 'Avis de saisie manuelle : aucune donnée intervalle n’a été téléversée. Fournissez la preuve de la lecture kWh.'
   },
@@ -582,12 +667,12 @@ export const fr: Copy = {
     noIntervalEndColumn: 'Colonne « Interval Period End Timestamp » introuvable.',
     noMaxAColumns: 'Les colonnes Max A(a) ou Max A(c) sont requises pour calculer l’ampérage.',
     smocGaps:
-      'Des écarts plus grands que la cadence prévue ont été détectés dans les données SMOC de NS Power. Comblez ou justifiez les intervalles manquants avant de réessayer.',
+      'Des horodatages hors grille ne correspondant pas à la cadence prévue ont été détectés dans les données SMOC de NS Power. Vérifiez s’il y a des intervalles irréguliers ou une dérive d’horloge avant de réessayer.',
     needRowsForCadence: 'Quelques lignes avec des horodatages valides sont nécessaires pour déterminer la cadence.',
     cadenceUncomputable:
       'Impossible de calculer la cadence à partir des premières lignes. Vérifiez s’il y a des horodatages en double ou manquants.',
     irregularIntervals:
-      'Les intervalles semblent irréguliers dans les premières dizaines de lignes. Vérifiez s’il manque des relevés ou s’il y a des écarts.',
+      'Les intervalles semblent irréguliers dans l’ensemble de la série (les horodatages ne correspondent pas à la cadence détectée). Vérifiez s’il y a des cadences mixtes, une dérive d’horloge ou des horodatages invalides.',
     noRowsAfterParse: 'Aucune ligne ne reste après l’analyse.',
     needContinuousYear: 'Téléversez au moins une année continue de données intervalle.',
     noRecentData: 'Aucune donnée récente n’a été trouvée pour la dernière année.',
@@ -634,7 +719,17 @@ export const fr: Copy = {
     xmlDuplicateResolved: (count: string) =>
       `${count} ${count === '1' ? 'horodatage en double' : 'horodatages en double'} avec valeurs contradictoires résolus en conservant la valeur la plus élevée.`,
     xmlMultipleStreams: (count: string) =>
-      `Plusieurs séries d’électricité admissibles (${count}) ont été trouvées dans ce fichier XML Green Button; la série la plus complète a été sélectionnée automatiquement.`
+      `Plusieurs séries d’électricité admissibles (${count}) ont été trouvées dans ce fichier XML Green Button; la série la plus complète a été sélectionnée automatiquement.`,
+    mixedCadence: (smaller: string, larger: string) =>
+      `Des cadences d’intervalle mixtes ont été détectées dans la série (intervalles de ${smaller} minutes et de ${larger} minutes). Téléversez un fichier ayant une seule cadence uniforme.`,
+    insufficientCompleteness: (pct: string, actual: string, expected: string, minPct: string) =>
+      `Données intervalle trop incomplètes pour l’analyse (${formatFrDecimal(pct)} % complètes : ${formatFrInt(actual)} sur ${formatFrInt(expected)} intervalles attendus; au moins ${minPct} % est requis).`,
+    excessiveContiguousGap: (gapDays: string, maxDays: string) =>
+      `Les données intervalle présentent une coupure continue de ${formatFrDecimal(gapDays)} jours (maximum permis : ${maxDays} jours). Une couverture continue de 12 mois est requise pour établir la pointe démontrée.`,
+    completenessWarning: (pct: string, missing: string, expected: string) =>
+      `La complétude des données intervalle est de ${formatFrDecimal(pct)} % (${formatFrInt(missing)} manquants sur ${formatFrInt(expected)} intervalles attendus). Confirmez que les relevés manquants ne coïncident pas avec la pointe de demande.`,
+    contiguousGapWarning: (gapHours: string) =>
+      `Les données intervalle contiennent une coupure continue de ${gapHours} heures. Confirmez auprès de l’AC que cette coupure n’est pas survenue durant la période de pointe saisonnière.`
   }
 };
 
@@ -655,6 +750,7 @@ export function buildSnapshotLabels(copy: Copy) {
     intervals: copy.chart.intervals,
     amps: copy.units.amps,
     formatCadence: copy.report.cadenceData,
+    formatCompleteness: copy.chart.completenessValue,
     locale: copy.locale,
     colon: copy.colon
   };
@@ -734,6 +830,26 @@ const patternMessages: Array<{ pattern: RegExp; render: (copy: Copy, groups: str
   {
     pattern: /^Multiple eligible electricity streams \((\d+)\) were found in this Green Button XML; the most complete stream was selected automatically\.$/,
     render: (copy, [count]) => copy.messages.xmlMultipleStreams(count)
+  },
+  {
+    pattern: /^Mixed interval cadences detected across the series \(both (\d+)-minute and (\d+)-minute intervals\)\. Upload a file with a single consistent cadence\.$/,
+    render: (copy, [smaller, larger]) => copy.messages.mixedCadence(smaller, larger)
+  },
+  {
+    pattern: /^Interval data is too incomplete for analysis \((\d+\.\d)% complete: ([\d,]+) of ([\d,]+) expected intervals; at least (\d+)% is required\)\.$/,
+    render: (copy, [pct, actual, expected, minPct]) => copy.messages.insufficientCompleteness(pct, actual, expected, minPct)
+  },
+  {
+    pattern: /^Interval data has a contiguous missing gap of (\d+\.\d) days \(maximum allowed is (\d+) days\)\. Continuous 12-month coverage is required to establish demonstrated peak demand\.$/,
+    render: (copy, [gapDays, maxDays]) => copy.messages.excessiveContiguousGap(gapDays, maxDays)
+  },
+  {
+    pattern: /^Interval data completeness is (\d+\.\d)% \(([\d,]+) missing of ([\d,]+) expected intervals\)\. Confirm that missing readings do not coincide with peak demand\.$/,
+    render: (copy, [pct, missing, expected]) => copy.messages.completenessWarning(pct, missing, expected)
+  },
+  {
+    pattern: /^Interval data contains a contiguous missing gap of (\d+) hours\. Confirm with the AHJ that this gap did not occur during peak seasonal load\.$/,
+    render: (copy, [gapHours]) => copy.messages.contiguousGapWarning(gapHours)
   }
 ];
 

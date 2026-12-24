@@ -1,10 +1,11 @@
 import assert from 'assert';
 import { describe, it } from 'node:test';
-import { convertToAmps, convertToKwh, toIntervalDatum } from '../src/lib/units.js';
-import { calculateVerdict, diversifiedLoad } from '../src/lib/calc.js';
+import { convertToAmps, convertToKwh, formatAmps, toIntervalDatum, VOLTAGE_DEFAULT } from '../src/lib/units.js';
+import { calculateVerdict, computePanelSummary, diversifiedLoad, provenDemandAmps } from '../src/lib/calc.js';
 import { buildSummaryPdf } from '../src/lib/pdf.js';
+import { buildEngineeringReportModel } from '../src/lib/reportModel.js';
 import { en, fr, localizeError } from '../src/content/i18n.js';
-import type { PanelInputs } from '../src/types.js';
+import type { AnalysisState, PanelInputs } from '../src/types.js';
 
 describe('unit conversions (independent hand-verified math)', () => {
   it('converts kWh, kW, and Amps across 15/30/60-minute cadences and 120/208/240 V', () => {
@@ -56,6 +57,29 @@ describe('unit conversions (independent hand-verified math)', () => {
     assert.strictEqual(datum.voltage, 240);
     assert.strictEqual(datum.intervalMinutes, 15);
     assert.ok(Math.abs(datum.amps - 40) < 1e-12);
+  });
+
+  it('defaults non-positive or invalid voltage to 240 V residential standard (Issue #53)', () => {
+    assert.strictEqual(VOLTAGE_DEFAULT, 240);
+    const ts = new Date('2024-01-15T12:00:00.000Z');
+    const datum = toIntervalDatum(ts, 2.4, 'kWh', 0, 60);
+    assert.strictEqual(datum.voltage, 240);
+    assert.ok(Math.abs(datum.amps - 10) < 1e-12);
+    assert.ok(Math.abs(convertToAmps(2.4, 'kWh', 0, 60) - 10) < 1e-12);
+    assert.ok(Math.abs(convertToAmps(2.4, 'kWh', -240, 60) - 10) < 1e-12);
+    assert.ok(Math.abs(convertToAmps(2.4, 'kWh', Number.NaN, 60) - 10) < 1e-12);
+    assert.ok(Math.abs(convertToKwh(10, 'Amps', 0, 60) - 2.4) < 1e-12);
+  });
+
+  it('formats amperage half-away-from-zero without IEEE-754 .05 round-down or -0.0 (Issue #53)', () => {
+    assert.strictEqual(formatAmps(68.05), '68.1');
+    assert.strictEqual(formatAmps(68.05, 2), '68.05');
+    assert.strictEqual(formatAmps(85.0625), '85.1');
+    assert.strictEqual(formatAmps(52.75), '52.8');
+    assert.strictEqual(formatAmps(-15.0625), '-15.1');
+    assert.strictEqual(formatAmps(-0.04), '0.0');
+    assert.strictEqual(formatAmps(68.0499), '68.0');
+    assert.strictEqual(formatAmps(Number.NaN), '0.0');
   });
 });
 
@@ -129,6 +153,92 @@ describe('panel calculator verdict logic', () => {
       ]),
       40
     );
+  });
+
+  it('maintains exact arithmetic invariant and flags demonstrated-demand floor when adjustment < 100% (Issue #53)', () => {
+    const cases: Array<{ label: string; inputs: PanelInputs; demand: number; expectFloor: boolean }> = [
+      {
+        label: 'standard 125% adjustment',
+        inputs: baseInputs({ existingLoads: [{ id: '1', name: 'One-year peak', amps: 50, continuous: false }] }),
+        demand: 50,
+        expectFloor: false
+      },
+      {
+        label: 'sub-100% adjustment (75%) triggers demonstrated-demand floor',
+        inputs: baseInputs({
+          existingLoads: [{ id: '1', name: 'One-year peak', amps: 50, continuous: false }],
+          existingAdjustmentEnabled: true,
+          existingAdjustmentPercent: 75
+        }),
+        demand: 50,
+        expectFloor: true
+      },
+      {
+        label: 'existing load below demonstrated peak triggers floor',
+        inputs: baseInputs({
+          existingLoads: [{ id: '1', name: 'One-year peak', amps: 37.5, continuous: false }],
+          existingAdjustmentEnabled: false
+        }),
+        demand: 50,
+        expectFloor: true
+      }
+    ];
+
+    for (const tc of cases) {
+      const summary = computePanelSummary(tc.inputs, tc.demand);
+      assert.strictEqual(summary.demandFloorApplied, tc.expectFloor, tc.label);
+      const expectedMargin =
+        summary.effectiveCapacityAmps - (summary.evaluatedExistingAmps + summary.proposedLoadsAmps);
+      assert.ok(
+        Math.abs(expectedMargin - summary.availableMarginAmps) < 1e-12,
+        `${tc.label}: displayed terms must sum to effectiveCapacity - availableMargin`
+      );
+      assert.strictEqual(summary.verdict.availableMargin, summary.availableMarginAmps);
+    }
+
+    // Confirm reportModel reflects the floor transparently in both EN and FR
+    const flooredInputs = baseInputs({
+      existingLoads: [{ id: '1', name: 'One-year peak', amps: 50, continuous: false }],
+      existingAdjustmentEnabled: true,
+      existingAdjustmentPercent: 75
+    });
+    const sampleRecords = [
+      toIntervalDatum(new Date('2024-01-15T08:00:00.000Z'), 5, 'kWh', 240, 60),
+      toIntervalDatum(new Date('2024-01-15T09:00:00.000Z'), 6, 'kWh', 240, 60),
+      toIntervalDatum(new Date('2024-01-15T10:00:00.000Z'), 7, 'kWh', 240, 60),
+      toIntervalDatum(new Date('2024-01-15T11:00:00.000Z'), 8, 'kWh', 240, 60),
+      toIntervalDatum(new Date('2024-01-15T12:00:00.000Z'), 12, 'kWh', 240, 60) // 50 A peak
+    ];
+    const analysis: AnalysisState = { source: 'file', data: sampleRecords, mode: 'flexible', sourceFormat: 'csv' };
+    const enModel = buildEngineeringReportModel({ analysis, jurisdictionId: 'CEC', inputs: flooredInputs, lang: 'en' });
+    const frModel = buildEngineeringReportModel({ analysis, jurisdictionId: 'CEC', inputs: flooredInputs, lang: 'fr' });
+    assert.strictEqual(enModel.summary.demandFloorApplied, true);
+    assert.ok(enModel.loadRows[0].notes.includes('floored at observed peak 50.0 A'));
+    assert.ok(frModel.loadRows[0].notes.includes('plancher au pic observé 50.0 A'));
+  });
+
+  it('preserves full unrounded 68.05 A peak through provenDemandAmps and 125% adjustment (Issue #53)', () => {
+    // 4.083 kWh in 15 min @ 240 V = 16.332 kW = exactly 68.05 A
+    const peakRecord = toIntervalDatum(new Date('2024-11-29T22:30:00.000Z'), 4.083, 'kWh', 240, 15);
+    assert.ok(Math.abs(peakRecord.amps - 68.05) < 1e-12);
+    const baseline = provenDemandAmps([peakRecord]);
+    assert.ok(Math.abs(baseline - 68.05) < 1e-12, `Expected unrounded 68.05 A, got ${baseline}`);
+
+    const summary = computePanelSummary(
+      baseInputs({
+        existingLoads: [{ id: '1', name: 'One-year peak', amps: baseline, continuous: false }],
+        newLoads: [{ id: '2', name: 'Heat pump', amps: 30, continuous: true }],
+        existingAdjustmentEnabled: true,
+        existingAdjustmentPercent: 125
+      }),
+      baseline
+    );
+    // 68.05 * 1.25 = 85.0625 A (previously rounded down to 68.0 * 1.25 = 85.0 A)
+    assert.ok(Math.abs(summary.evaluatedExistingAmps - 85.0625) < 1e-12);
+    assert.ok(Math.abs(summary.totalAugmentedAmps - 115.0625) < 1e-12);
+    assert.ok(Math.abs(summary.availableMarginAmps - -15.0625) < 1e-12);
+    assert.strictEqual(formatAmps(summary.evaluatedExistingAmps), '85.1');
+    assert.strictEqual(formatAmps(summary.availableMarginAmps), '-15.1');
   });
 });
 

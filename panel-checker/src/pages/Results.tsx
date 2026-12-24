@@ -5,6 +5,7 @@ import ReportCard from '../components/ReportCard';
 import JurisdictionSelector from '../components/JurisdictionSelector';
 import { AnalysisState, JurisdictionId, PanelInputs } from '../types';
 import type { PanelCalculationSummary } from '../lib/calc';
+import { hasActiveReverseFlow, hasBidirectionalIndicator } from '../lib/parse';
 import { useI18n } from '../content/i18n';
 
 interface Props {
@@ -28,6 +29,9 @@ export default function Results({ analysis, jurisdictionId, onJurisdictionChange
   const hasIntervalData = analysis.source === 'file' && analysis.data.length > 0;
   const manualMode = analysis.source === 'manual' && !!analysis.manualPeak;
   const smocMode = analysis.mode === 'ns-power-smoc';
+  const derFlags = analysis.bidirectionalFlags;
+  const showDerBanner = hasIntervalData && hasBidirectionalIndicator(derFlags);
+  const hasActiveDer = hasActiveReverseFlow(derFlags);
   const parseWarnings =
     analysis.parseWarnings && analysis.parseWarnings.length
       ? analysis.parseWarnings
@@ -70,6 +74,64 @@ export default function Results({ analysis, jurisdictionId, onJurisdictionChange
       {smocMode && hasIntervalData && (
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           {copy.results.smocBanner}
+        </div>
+      )}
+      {showDerBanner && derFlags && (
+        <div
+          role="alert"
+          className="space-y-2.5 rounded-2xl border-2 border-amber-500 bg-amber-50 p-5 text-sm text-amber-950 shadow-sm"
+        >
+          <p className="text-base font-bold text-amber-950">
+            {hasActiveDer ? copy.results.derActiveTitle : copy.results.derNetColumnTitle}
+          </p>
+          <p>
+            {hasActiveDer
+              ? copy.results.derActiveSummary
+              : copy.results.derNetColumnSummary(derFlags.netColumnName ?? 'Net')}
+          </p>
+          <p>{copy.results.derGrossDemandNote}</p>
+          <p className="font-medium">{copy.results.derConfirmAhjNote}</p>
+          {typeof derFlags.peakReverseExportAmps === 'number' && derFlags.peakReverseExportAmps > 0 && (
+            <p className="rounded-xl border border-amber-300 bg-white/80 px-3 py-2 text-xs font-semibold text-amber-950">
+              {copy.results.derPeakExportInfo(
+                derFlags.peakReverseExportAmps.toLocaleString(copy.locale, {
+                  minimumFractionDigits: 1,
+                  maximumFractionDigits: 1
+                }),
+                (derFlags.peakReverseExportKw ?? 0).toLocaleString(copy.locale, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2
+                })
+              )}
+            </p>
+          )}
+          <ul className="list-disc space-y-1 pl-5 text-xs text-amber-900">
+            {derFlags.hasReverseExportStream && (
+              <li>
+                {copy.results.derFlagReverseStream(
+                  (derFlags.reverseExportIntervalCount ?? 0).toLocaleString(copy.locale)
+                )}
+              </li>
+            )}
+            {derFlags.hasNegativeNetValues && (
+              <li>
+                {copy.results.derFlagNegativeNet((derFlags.negativeIntervalCount ?? 0).toLocaleString(copy.locale))}
+              </li>
+            )}
+            {derFlags.isNetLabelledColumn && (
+              <li>{copy.results.derFlagNetColumn(derFlags.netColumnName ?? 'Net')}</li>
+            )}
+            {derFlags.highZeroImportRatio && typeof derFlags.zeroImportRatio === 'number' && (
+              <li>
+                {copy.results.derFlagHighZeroImport(
+                  (derFlags.zeroImportRatio * 100).toLocaleString(copy.locale, {
+                    minimumFractionDigits: 1,
+                    maximumFractionDigits: 1
+                  })
+                )}
+              </li>
+            )}
+          </ul>
         </div>
       )}
       {parseWarnings.length > 0 && (
